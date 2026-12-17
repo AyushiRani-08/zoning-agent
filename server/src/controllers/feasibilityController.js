@@ -1,22 +1,55 @@
 const { runStudy, validatePlot } = require('../services/feasibility/calculator');
 const { lookupZoneAndRules } = require('../services/zoning/lookup');
+const { checkEnvironmentalConstraints } = require('../services/zoning/environmental');
+const { geocodeAddress, lookupSurveyNumber } = require('../services/zoning/parcelLookup');
+const { getSupportedRegions } = require('../rules/panIndiaRules');
 const { generateFeasibilityPdf } = require('../services/pdf/reportPdf');
 const { explainFeasibilityStudy } = require('../services/agent/explainer');
 const Report = require('../models/Report');
 const mongoose = require('mongoose');
 
+exports.listRegions = (req, res) => {
+  res.json({ regions: getSupportedRegions() });
+};
+
+exports.geocode = async (req, res, next) => {
+  try {
+    const q = (req.query.q || '').trim();
+    if (q.length < 2) {
+      return res.json({ results: [] });
+    }
+    const results = await geocodeAddress(q);
+    res.json({ results });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.surveyLookup = (req, res, next) => {
+  try {
+    const { state, district, surveyNo } = req.query;
+    const parcel = lookupSurveyNumber({ state, district, surveyNo });
+    res.json(parcel);
+  } catch (err) {
+    next(err);
+  }
+};
+
 exports.runFeasibility = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
 
     validatePlot(plot);
 
-    const { zone, rules, outsideCoverage } = await lookupZoneAndRules(plot);
+    const { zone, rules, outsideCoverage, indicative, coverageSource } = await lookupZoneAndRules(plot, {
+      overrideRegion,
+      overrideZoneCode,
+    });
 
     if (outsideCoverage || !rules) {
       return res.json({
         verdict: 'cannot_assess',
-        reasons: ['Plot location is outside the mapped pilot coverage area or zoning data is unavailable.'],
+        reasons: ['Plot location is outside mapped coverage. Select a State + Zone override for an indicative check.'],
         zoneCode: null,
         plotAreaSqM: null,
         buildableFootprintSqM: 0,
@@ -25,13 +58,32 @@ exports.runFeasibility = async (req, res, next) => {
         estimatedFloors: 0,
         method: 'spatial zone lookup ($geoIntersects)',
         rulesSource: null,
+        outsideCoverage: true,
       });
     }
 
-    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex });
+    const [studyResult, envResult] = await Promise.all([
+      Promise.resolve(runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM })),
+      checkEnvironmentalConstraints(plot),
+    ]);
+
+    // Apply environmental hazard overrides to verdict if applicable
+    if (envResult.hasProhibited) {
+      studyResult.verdict = 'not_feasible';
+    } else if (envResult.hasConditional && studyResult.verdict === 'feasible') {
+      studyResult.verdict = 'conditionally_feasible';
+    }
+    for (const alert of envResult.alerts) {
+      studyResult.reasons.push(alert.message);
+    }
+
     const result = {
       ...studyResult,
       zoneName: zone ? zone.name : undefined,
+      region: zone ? zone.region : undefined,
+      indicative: Boolean(indicative),
+      coverageSource,
+      environmentalAlerts: envResult.alerts,
     };
 
     // If explanation requested via query or body flag

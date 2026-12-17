@@ -22,15 +22,54 @@ function validatePlot(plot) {
   }
 }
 
+function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM) {
+  let effective = {
+    ...rules,
+    setbacks: { ...rules.setbacks },
+  };
+  let appliedCondition = null;
+
+  if (Array.isArray(rules.conditions) && rules.conditions.length > 0) {
+    // Pick the most specific matching condition (prefer highest minRoadWidthM / minPlotAreaSqM)
+    const matches = rules.conditions.filter((cond) => {
+      if (cond.minRoadWidthM != null && (roadWidthM == null || roadWidthM < cond.minRoadWidthM)) return false;
+      if (cond.maxRoadWidthM != null && (roadWidthM == null || roadWidthM > cond.maxRoadWidthM)) return false;
+      if (cond.minPlotAreaSqM != null && plotAreaSqM < cond.minPlotAreaSqM) return false;
+      if (cond.maxPlotAreaSqM != null && plotAreaSqM > cond.maxPlotAreaSqM) return false;
+      return true;
+    });
+
+    if (matches.length > 0) {
+      const best = matches[matches.length - 1];
+      appliedCondition = best.label || `Matched road/plot condition`;
+      if (best.far != null) effective.far = best.far;
+      if (best.groundCoveragePct != null) effective.groundCoveragePct = best.groundCoveragePct;
+      if (best.maxHeightM != null) effective.maxHeightM = best.maxHeightM;
+      if (best.setbacks) {
+        effective.setbacks = {
+          front: best.setbacks.front ?? effective.setbacks.front,
+          side: best.setbacks.side ?? effective.setbacks.side,
+          rear: best.setbacks.rear ?? effective.setbacks.rear,
+        };
+      }
+    }
+  }
+
+  return { effectiveRules: effective, appliedCondition };
+}
+
 function runStudy(plot, intendedUse, rules, options = {}) {
   validatePlot(plot);
   const plotFeature = turf.polygon(plot.coordinates);
   const plotAreaSqM = turf.area(plotFeature);
 
+  const roadWidthM = typeof options.roadWidthM === 'number' ? options.roadWidthM : null;
+  const { effectiveRules, appliedCondition } = resolveEffectiveRules(rules, plotAreaSqM, roadWidthM);
+
   // 1. Use check
   let useStatus = 'prohibited';
-  if (rules.permittedUses.includes(intendedUse)) useStatus = 'permitted';
-  else if (rules.conditionalUses.includes(intendedUse)) useStatus = 'conditional';
+  if (effectiveRules.permittedUses.includes(intendedUse)) useStatus = 'permitted';
+  else if (effectiveRules.conditionalUses.includes(intendedUse)) useStatus = 'conditional';
 
   // 2. Buildable footprint calculation
   let footprintAreaSqM = 0;
@@ -39,16 +78,16 @@ function runStudy(plot, intendedUse, rules, options = {}) {
   let edgeBreakdown = null;
 
   if (typeof options.frontEdgeIndex === 'number') {
-    const res = computePerEdgeFootprint(plot, options.frontEdgeIndex, rules.setbacks);
+    const res = computePerEdgeFootprint(plot, options.frontEdgeIndex, effectiveRules.setbacks);
     if (res) {
       footprintAreaSqM = res.area;
       footprintPolygon = res.polygon;
       edgeBreakdown = res.edges;
     }
-    method = `per-edge setbacks (front: ${rules.setbacks.front}m, rear: ${rules.setbacks.rear}m, side: ${rules.setbacks.side}m)`;
+    method = `per-edge setbacks (front: ${effectiveRules.setbacks.front}m, rear: ${effectiveRules.setbacks.rear}m, side: ${effectiveRules.setbacks.side}m)`;
   } else {
     // Option B fallback: uniform inward buffer using largest setback
-    const maxSetback = Math.max(rules.setbacks.front, rules.setbacks.side, rules.setbacks.rear);
+    const maxSetback = Math.max(effectiveRules.setbacks.front, effectiveRules.setbacks.side, effectiveRules.setbacks.rear);
     const shrunk = turf.buffer(plotFeature, -maxSetback, { units: 'meters' });
     footprintAreaSqM = shrunk ? turf.area(shrunk) : 0;
     footprintPolygon = shrunk;
@@ -56,44 +95,55 @@ function runStudy(plot, intendedUse, rules, options = {}) {
   }
 
   // 3. Limits
-  const maxFloorAreaSqM = rules.far * plotAreaSqM;
-  const coverageCapSqM = rules.groundCoveragePct
-    ? (rules.groundCoveragePct / 100) * plotAreaSqM
+  const maxFloorAreaSqM = effectiveRules.far * plotAreaSqM;
+  const coverageCapSqM = effectiveRules.groundCoveragePct
+    ? (effectiveRules.groundCoveragePct / 100) * plotAreaSqM
     : footprintAreaSqM;
   const maxFootprintSqM = Math.min(footprintAreaSqM, coverageCapSqM);
   const estFloors = maxFootprintSqM > 0 ? maxFloorAreaSqM / maxFootprintSqM : 0;
 
   // 4. Verdict
   const reasons = [];
+  const roadTooNarrow = roadWidthM !== null && effectiveRules.minRoadWidthM && roadWidthM < effectiveRules.minRoadWidthM;
+
   let verdict;
   if (useStatus === 'prohibited') {
     verdict = 'not_feasible';
-    reasons.push(`${intendedUse} is not permitted in zone ${rules.zoneCode}`);
+    reasons.push(`${intendedUse} is not permitted in zone ${effectiveRules.zoneCode}`);
   } else if (maxFootprintSqM < MIN_USEFUL_FOOTPRINT_SQM) {
     verdict = 'not_feasible';
     reasons.push('Buildable footprint is too small after setbacks');
+  } else if (roadTooNarrow) {
+    verdict = 'conditionally_feasible';
+    reasons.push(`Abutting road width (${roadWidthM}m) is below the statutory minimum (${effectiveRules.minRoadWidthM}m)`);
   } else if (useStatus === 'conditional') {
     verdict = 'conditionally_feasible';
-    reasons.push(`${intendedUse} is only conditionally permitted in zone ${rules.zoneCode}`);
+    reasons.push(`${intendedUse} is only conditionally permitted in zone ${effectiveRules.zoneCode}`);
   } else {
     verdict = 'feasible';
-    reasons.push(`${intendedUse} is permitted in zone ${rules.zoneCode}`);
+    reasons.push(`${intendedUse} is permitted in zone ${effectiveRules.zoneCode}`);
+  }
+
+  if (appliedCondition) {
+    reasons.push(`Conditional rule applied: ${appliedCondition} (FSI ${effectiveRules.far})`);
   }
 
   const round = (n) => Math.round(n * 100) / 100;
   return {
     verdict,
     reasons,
-    zoneCode: rules.zoneCode,
+    zoneCode: effectiveRules.zoneCode,
     plotAreaSqM: round(plotAreaSqM),
     buildableFootprintSqM: round(footprintAreaSqM),
     maxFootprintSqM: round(maxFootprintSqM),
     maxFloorAreaSqM: round(maxFloorAreaSqM),
     estimatedFloors: round(estFloors),
+    appliedFar: effectiveRules.far,
+    appliedCondition: appliedCondition || undefined,
     method,
     edgeBreakdown: edgeBreakdown || undefined,
     buildableFootprint: footprintPolygon ? footprintPolygon.geometry : null,
-    rulesSource: rules.source,
+    rulesSource: effectiveRules.source,
   };
 }
 
@@ -115,4 +165,4 @@ function rectPlot(originLng, originLat, widthM, depthM) {
   };
 }
 
-module.exports = { runStudy, validatePlot, rectPlot };
+module.exports = { runStudy, validatePlot, rectPlot, resolveEffectiveRules };

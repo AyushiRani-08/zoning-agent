@@ -11,6 +11,11 @@ const ruleSchema = new mongoose.Schema({
     type: String,
     required: true,
   },
+  region: {
+    type: String,
+    default: 'Tamil Nadu',
+    trim: true,
+  },
   industryCategory: {
     type: String,
     default: 'Green & Orange industries',
@@ -44,6 +49,21 @@ const ruleSchema = new mongoose.Schema({
     side: { type: Number, required: true },
     rear: { type: Number, required: true },
   },
+  conditions: [{
+    label: String,
+    minRoadWidthM: Number,
+    maxRoadWidthM: Number,
+    minPlotAreaSqM: Number,
+    maxPlotAreaSqM: Number,
+    far: Number,
+    groundCoveragePct: Number,
+    maxHeightM: Number,
+    setbacks: {
+      front: Number,
+      side: Number,
+      rear: Number,
+    },
+  }],
   parking: {
     type: mongoose.Schema.Types.Mixed,
   },
