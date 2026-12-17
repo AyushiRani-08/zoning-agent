@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import MapView from '../components/MapView';
 import StudyControls from '../components/StudyControls';
 import ResultCard from '../components/ResultCard';
+import { QuickStartBanner, HowToUseModal } from '../components/HowToUseGuide';
 import { feasibilityApi } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { AlertCircle, CheckCircle2, MapPinOff } from 'lucide-react';
@@ -28,12 +29,32 @@ export default function FeasibilityStudioPage() {
   const [plot, setPlot] = useState(INITIAL_PLOT);
   const [intendedUse, setIntendedUse] = useState('warehouse');
   const [frontEdgeIndex, setFrontEdgeIndex] = useState(0);
+  const [roadWidthM, setRoadWidthM] = useState('');
+  const [overrideRegion, setOverrideRegion] = useState('');
+  const [overrideZoneCode, setOverrideZoneCode] = useState('');
 
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [showQuickStart, setShowQuickStart] = useState(true);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('zoning_hide_quickstart') === '1') {
+        setShowQuickStart(false);
+      }
+    } catch {}
+  }, []);
+
+  const dismissQuickStart = () => {
+    setShowQuickStart(false);
+    try {
+      localStorage.setItem('zoning_hide_quickstart', '1');
+    } catch {}
+  };
 
   const handleRunStudy = async () => {
     if (!plot) return;
@@ -46,6 +67,9 @@ export default function FeasibilityStudioPage() {
         plot,
         intendedUse,
         frontEdgeIndex: frontEdgeIndex !== null ? frontEdgeIndex : undefined,
+        ...(roadWidthM !== '' && !isNaN(parseFloat(roadWidthM)) ? { roadWidthM: parseFloat(roadWidthM) } : {}),
+        ...(overrideRegion ? { overrideRegion } : {}),
+        ...(overrideZoneCode ? { overrideZoneCode } : {}),
       };
 
       const res = await feasibilityApi.evaluate(payload, token);
@@ -66,12 +90,15 @@ export default function FeasibilityStudioPage() {
     plot,
     intendedUse,
     frontEdgeIndex: frontEdgeIndex !== null ? frontEdgeIndex : undefined,
+    ...(roadWidthM !== '' && !isNaN(parseFloat(roadWidthM)) ? { roadWidthM: parseFloat(roadWidthM) } : {}),
+    ...(overrideRegion ? { overrideRegion } : {}),
+    ...(overrideZoneCode ? { overrideZoneCode } : {}),
   };
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row min-h-[calc(100vh-64px)] lg:h-[calc(100vh-64px)] overflow-y-auto lg:overflow-hidden">
       {/* Left: Map View Canvas */}
-      <div className="w-full lg:flex-1 relative bg-slate-100 dark:bg-slate-900 flex flex-col h-[45vh] min-h-[380px] lg:h-full lg:min-h-full transition-colors flex-shrink-0 lg:flex-shrink">
+      <div className="w-full lg:flex-1 relative bg-slate-100 dark:bg-slate-900 flex flex-col h-[50vh] min-h-[400px] lg:h-[calc(100vh-64px)] transition-colors flex-shrink-0 lg:flex-shrink">
         <MapView
           plot={plot}
           onPlotChange={setPlot}
@@ -85,6 +112,13 @@ export default function FeasibilityStudioPage() {
 
       {/* Right: Controls & Results Sidebar */}
       <div className="w-full lg:w-[480px] xl:w-[500px] bg-slate-50 dark:bg-slate-950 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 overflow-y-auto p-4 sm:p-6 flex flex-col gap-5 transition-colors flex-shrink-0">
+        {showQuickStart && (
+          <QuickStartBanner
+            onDismiss={dismissQuickStart}
+            onOpenModal={() => setGuideModalOpen(true)}
+          />
+        )}
+
         {/* Alerts / Notifications */}
         {savedSuccess && (
           <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs px-3.5 py-2.5 rounded-xl flex items-center gap-2 shadow-sm animate-fade-in">
@@ -115,6 +149,12 @@ export default function FeasibilityStudioPage() {
           onIntendedUseChange={setIntendedUse}
           frontEdgeIndex={frontEdgeIndex}
           onFrontEdgeChange={setFrontEdgeIndex}
+          roadWidthM={roadWidthM}
+          onRoadWidthChange={setRoadWidthM}
+          overrideRegion={overrideRegion}
+          onOverrideRegionChange={setOverrideRegion}
+          overrideZoneCode={overrideZoneCode}
+          onOverrideZoneCodeChange={setOverrideZoneCode}
           onRunStudy={handleRunStudy}
           loading={loading}
           isDrawing={isDrawing}
@@ -124,6 +164,8 @@ export default function FeasibilityStudioPage() {
         {/* Feasibility Assessment Result Card */}
         <ResultCard result={result} requestPayload={currentPayload} />
       </div>
+
+      <HowToUseModal isOpen={guideModalOpen} onClose={() => setGuideModalOpen(false)} />
     </div>
   );
 }

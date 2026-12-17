@@ -77,6 +77,18 @@ export const feasibilityApi = {
 
   downloadPdf: (payload, token, filename = 'feasibility-report.pdf') =>
     downloadBlob('/feasibility/pdf', filename, { method: 'POST', body: payload, token }),
+
+  regions: () =>
+    request('/feasibility/regions', { method: 'GET' }),
+
+  geocode: (q) =>
+    request(`/feasibility/geocode?q=${encodeURIComponent(q)}`, { method: 'GET' }),
+
+  surveyLookup: ({ state, district, surveyNo }) =>
+    request(
+      `/feasibility/survey?state=${encodeURIComponent(state)}&district=${encodeURIComponent(district || '')}&surveyNo=${encodeURIComponent(surveyNo)}`,
+      { method: 'GET' }
+    ),
 };
 
 // Auth API
@@ -104,5 +116,54 @@ export const reportsApi = {
 
   downloadPdf: (id, token, filename = `feasibility-report-${id}.pdf`) =>
     downloadBlob(`/reports/${id}/pdf`, filename, { method: 'GET', token }),
+};
+
+// Admin API (requires role === 'admin')
+export const adminApi = {
+  getStats: (token) =>
+    request('/admin/stats', { method: 'GET', token }),
+
+  // Rules & LLM extraction
+  listRules: (token, status) =>
+    request(`/admin/rules${status ? `?status=${encodeURIComponent(status)}` : ''}`, { method: 'GET', token }),
+
+  createRule: (payload, token) =>
+    request('/admin/rules', { method: 'POST', body: payload, token }),
+
+  extractRule: (bylawText, saveAsDraft, token) =>
+    request('/admin/rules/extract', { method: 'POST', body: { bylawText, saveAsDraft }, token }),
+
+  updateRule: (id, payload, token) =>
+    request(`/admin/rules/${id}`, { method: 'PATCH', body: payload, token }),
+
+  approveRule: (id, token) =>
+    request(`/admin/rules/${id}/approve`, { method: 'POST', token }),
+
+  deleteRule: (id, token) =>
+    request(`/admin/rules/${id}`, { method: 'DELETE', token }),
+
+  // Zones
+  listZones: (token) =>
+    request('/admin/zones', { method: 'GET', token }),
+
+  createZone: (payload, token) =>
+    request('/admin/zones', { method: 'POST', body: payload, token }),
+
+  deleteZone: (id, token) =>
+    request(`/admin/zones/${id}`, { method: 'DELETE', token }),
+
+  // All Reports
+  listReports: (token, page = 1, limit = 15, verdict) =>
+    request(
+      `/admin/reports?page=${page}&limit=${limit}${verdict ? `&verdict=${encodeURIComponent(verdict)}` : ''}`,
+      { method: 'GET', token }
+    ),
+
+  // Users
+  listUsers: (token) =>
+    request('/admin/users', { method: 'GET', token }),
+
+  updateUserRole: (id, role, token) =>
+    request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role }, token }),
 };
 

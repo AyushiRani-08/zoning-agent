@@ -6,12 +6,14 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '../lib/auth';
 import ThemeToggle from './ThemeToggle';
 import ApiKeyModal from './ApiKeyModal';
-import { Building, Map, FolderCheck, LogIn, LogOut, User, Key, Sparkles } from 'lucide-react';
+import { HowToUseModal } from './HowToUseGuide';
+import { Building, Map, FolderCheck, LogIn, LogOut, User, Sparkles, ShieldCheck, HelpCircle } from 'lucide-react';
 
 export default function Navbar() {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const [apiKeyModalOpen, setApiKeyModalOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   return (
     <>
@@ -27,7 +29,7 @@ export default function Navbar() {
                 ZONING AGENT
               </div>
               <div className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 tracking-wider uppercase -mt-0.5">
-                Tamil Nadu Pilot Feasibility
+                Pan-India Zoning Feasibility
               </div>
             </div>
           </Link>
@@ -57,10 +59,33 @@ export default function Navbar() {
               <FolderCheck className="w-3.5 h-3.5" />
               <span>Saved Reports</span>
             </Link>
+
+            {user?.role === 'admin' && (
+              <Link
+                href="/admin"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  pathname.startsWith('/admin')
+                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-400'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Admin Panel</span>
+              </Link>
+            )}
           </nav>
 
-          {/* Right actions: API key modal, Theme Switcher, Auth */}
+          {/* Right actions: How to Use, API key modal, Theme Switcher, Auth */}
           <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              onClick={() => setGuideOpen(true)}
+              title="How to use this app"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-all shadow-sm"
+            >
+              <HelpCircle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span className="hidden lg:inline text-[11px] font-semibold">How to Use</span>
+            </button>
+
             {/* API Key / AI Engine Status Button */}
             <button
               onClick={() => setApiKeyModalOpen(true)}
@@ -115,6 +140,7 @@ export default function Navbar() {
 
       {/* API Key & Architecture Guide Modal */}
       <ApiKeyModal isOpen={apiKeyModalOpen} onClose={() => setApiKeyModalOpen(false)} />
+      <HowToUseModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
     </>
   );
 }

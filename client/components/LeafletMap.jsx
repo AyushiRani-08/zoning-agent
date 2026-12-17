@@ -53,9 +53,15 @@ export default function LeafletMap({
   // Initialize Map — runs only on client, only once
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
+    let cancelled = false;
 
     // Dynamically import leaflet so it never runs on SSR
     import('leaflet').then((Lmod) => {
+      if (cancelled || !mapContainerRef.current || mapInstanceRef.current) return;
+      if (mapContainerRef.current._leaflet_id) {
+        mapContainerRef.current._leaflet_id = null;
+      }
+
       const L = Lmod.default;
 
       // Import Leaflet CSS programmatically if not already loaded
@@ -100,6 +106,7 @@ export default function LeafletMap({
     });
 
     return () => {
+      cancelled = true;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -272,7 +279,7 @@ export default function LeafletMap({
   };
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: '400px' }}>
+    <div className="relative w-full h-full flex-1 min-h-[400px]">
       {/* Map container — inline styles guarantee Leaflet gets real pixel dimensions */}
       <div
         ref={mapContainerRef}

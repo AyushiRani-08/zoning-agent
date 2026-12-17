@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useRef } from 'react';
-import { PenTool, Layers, Compass, Play, Sparkles, Upload, AlertCircle } from 'lucide-react';
+import React, { useRef, useState, useEffect } from 'react';
+import { PenTool, Layers, Compass, Play, Upload, AlertCircle, Search, MapPin } from 'lucide-react';
+import { feasibilityApi } from '../lib/api';
 
 const PRESET_PLOTS = [
   {
@@ -49,6 +50,12 @@ export default function StudyControls({
   onIntendedUseChange,
   frontEdgeIndex,
   onFrontEdgeChange,
+  roadWidthM,
+  onRoadWidthChange,
+  overrideRegion,
+  onOverrideRegionChange,
+  overrideZoneCode,
+  onOverrideZoneCodeChange,
   onRunStudy,
   loading,
   isDrawing,
@@ -56,7 +63,70 @@ export default function StudyControls({
 }) {
   const edgeCount = plot?.coordinates?.[0]?.length ? plot.coordinates[0].length - 1 : 0;
   const fileInputRef = useRef(null);
-  const [uploadError, setUploadError] = React.useState(null);
+  const [uploadError, setUploadError] = useState(null);
+
+  // Layer 1/3 Regions list
+  const [regions, setRegions] = useState([]);
+  // Layer 4 Address / Survey search
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [surveyState, setSurveyState] = useState('Tamil Nadu');
+  const [surveyNo, setSurveyNo] = useState('');
+  const [showSurvey, setShowSurvey] = useState(false);
+
+  useEffect(() => {
+    feasibilityApi.regions()
+      .then((data) => setRegions(data.regions || []))
+      .catch(() => {});
+  }, []);
+
+  const handleGeocodeSearch = async (e) => {
+    e.preventDefault();
+    if (searchQuery.trim().length < 2) return;
+    setSearching(true);
+    setUploadError(null);
+    try {
+      const data = await feasibilityApi.geocode(searchQuery);
+      setSearchResults(data.results || []);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleSelectGeocodeResult = (item) => {
+    const dLng = 0.0002;
+    const dLat = 0.00025;
+    onPlotChange({
+      type: 'Polygon',
+      coordinates: [[
+        [item.lng - dLng, item.lat - dLat],
+        [item.lng + dLng, item.lat - dLat],
+        [item.lng + dLng, item.lat + dLat],
+        [item.lng - dLng, item.lat + dLat],
+        [item.lng - dLng, item.lat - dLat],
+      ]],
+    });
+    onFrontEdgeChange(0);
+    setSearchResults([]);
+  };
+
+  const handleSurveySearch = async (e) => {
+    e.preventDefault();
+    if (!surveyNo.trim()) return;
+    setUploadError(null);
+    try {
+      const res = await feasibilityApi.surveyLookup({ state: surveyState, surveyNo });
+      if (res?.plot) {
+        onPlotChange(res.plot);
+        onFrontEdgeChange(0);
+      }
+    } catch (err) {
+      setUploadError(err.message || 'Survey lookup failed');
+    }
+  };
 
   const handlePresetSelect = (e) => {
     const idx = parseInt(e.target.value);
@@ -145,14 +215,101 @@ export default function StudyControls({
 
   return (
     <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 flex flex-col gap-5 transition-colors">
-      <div>
-        <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-          <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-          Study Configuration
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Define your parcel boundaries and intended statutory land use.
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            Study Configuration
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Follow the 3 standardized steps below to evaluate any land parcel.
+          </p>
+        </div>
+      </div>
+
+      {/* Step 1 Header */}
+      <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+        <span className="w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">1</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+          Locate or Draw Parcel
+        </span>
+      </div>
+
+      {/* Layer 4: Address / Survey Number Discovery */}
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span>Find Parcel (India)</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => setShowSurvey((v) => !v)}
+            className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+          >
+            {showSurvey ? 'Use Address Search' : 'Use Survey No.'}
+          </button>
+        </div>
+
+        {!showSurvey ? (
+          <form onSubmit={handleGeocodeSearch} className="flex gap-1.5">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="City, industrial park, or PIN (e.g. Pune MIDC, Peenya)..."
+              className="flex-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              disabled={searching}
+              className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-700 disabled:opacity-50"
+            >
+              {searching ? '...' : 'Go'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSurveySearch} className="flex gap-1.5">
+            <select
+              value={surveyState}
+              onChange={(e) => setSurveyState(e.target.value)}
+              className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-2 text-slate-700 dark:text-slate-200"
+            >
+              {(regions.length > 0 ? regions : [{ region: 'Tamil Nadu' }, { region: 'Maharashtra' }, { region: 'Karnataka' }, { region: 'Gujarat' }]).map((r) => (
+                <option key={r.region} value={r.region}>{r.region}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={surveyNo}
+              onChange={(e) => setSurveyNo(e.target.value)}
+              placeholder="Survey / Khasra No. (e.g. 142/2A)"
+              className="flex-1 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200"
+            />
+            <button
+              type="submit"
+              className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 dark:bg-slate-700 text-white hover:bg-slate-700"
+            >
+              Load
+            </button>
+          </form>
+        )}
+
+        {searchResults.length > 0 && (
+          <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-700 max-h-36 overflow-y-auto">
+            {searchResults.map((item, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => handleSelectGeocodeResult(item)}
+                className="w-full text-left px-3 py-2 text-[11px] text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-slate-700 flex items-start gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5 text-blue-500 flex-shrink-0 mt-0.5" />
+                <span className="line-clamp-2">{item.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Preset Plot Quick Selector */}
@@ -216,7 +373,12 @@ export default function StudyControls({
         </div>
       )}
 
-      <div className="border-t border-slate-100 dark:border-slate-800" />
+      <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+        <span className="w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">2</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+          Land Use &amp; Road Parameters
+        </span>
+      </div>
 
       {/* Intended Land Use */}
       <div className="flex flex-col gap-1.5">
@@ -232,6 +394,13 @@ export default function StudyControls({
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="flex items-center gap-2 border-t border-slate-100 dark:border-slate-800 pt-3">
+        <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">3</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+          Frontage &amp; Jurisdiction
+        </span>
       </div>
 
       {/* Frontage Edge Selection */}
@@ -262,6 +431,61 @@ export default function StudyControls({
         <p className="text-[11px] text-slate-400 dark:text-slate-500">
           Tip: You can also click directly on any edge on the map to set the road frontage.
         </p>
+      </div>
+
+      {/* Layer 2: Abutting Road Width */}
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+          <span>Abutting Road Width (m)</span>
+          <span className="text-[10px] text-slate-400">Conditional FSI / Min Road Check</span>
+        </label>
+        <input
+          type="number"
+          step="0.5"
+          min="1"
+          max="100"
+          value={roadWidthM}
+          onChange={(e) => onRoadWidthChange(e.target.value)}
+          placeholder="Optional (e.g. 12, 15, 18)"
+          className="w-full text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+      </div>
+
+      {/* Layer 3: Unmapped Parcel Fallback Override */}
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+          <span>State / Zone Fallback</span>
+          <span className="text-[10px] text-slate-400">For Unmapped Parcels</span>
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            value={overrideRegion}
+            onChange={(e) => {
+              const reg = e.target.value;
+              onOverrideRegionChange(reg);
+              const found = regions.find((r) => r.region === reg);
+              onOverrideZoneCodeChange(found?.zones?.[0]?.zoneCode || '');
+            }}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200"
+          >
+            <option value="">Auto-detect (GIS)</option>
+            {regions.map((r) => (
+              <option key={r.region} value={r.region}>{r.region}</option>
+            ))}
+          </select>
+
+          <select
+            disabled={!overrideRegion}
+            value={overrideZoneCode}
+            onChange={(e) => onOverrideZoneCodeChange(e.target.value)}
+            className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-2 text-slate-700 dark:text-slate-200 disabled:opacity-50"
+          >
+            <option value="">Default Zone</option>
+            {(regions.find((r) => r.region === overrideRegion)?.zones || []).map((z) => (
+              <option key={z.zoneCode} value={z.zoneCode}>{z.zoneCode}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Submit Run Study Button */}

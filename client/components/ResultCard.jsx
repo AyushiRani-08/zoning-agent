@@ -22,12 +22,27 @@ export default function ResultCard({ result, requestPayload }) {
 
   if (!result) {
     return (
-      <div className="bg-slate-50 dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 gap-2 transition-colors">
-        <Building2 className="w-8 h-8 text-slate-300 dark:text-slate-700" />
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">No Assessment Run Yet</span>
-        <span className="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
-          Select or draw a plot on the map and click &quot;Run Feasibility Assessment&quot; to see statutory parameters.
-        </span>
+      <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-xl p-6 text-center flex flex-col items-center justify-center gap-3 transition-colors">
+        <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/60 flex items-center justify-center text-blue-600 dark:text-blue-400">
+          <Building2 className="w-6 h-6" />
+        </div>
+        <div>
+          <span className="text-sm font-bold text-slate-800 dark:text-slate-100 block">Ready for Feasibility Assessment</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400 max-w-xs block mt-1">
+            Configure your parcel above and click <strong>Run Feasibility Assessment</strong> to generate:
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-2 w-full text-[11px] pt-1">
+          <div className="bg-slate-50 dark:bg-slate-800/70 rounded-lg p-2 border border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+            Buildable Footprint
+          </div>
+          <div className="bg-slate-50 dark:bg-slate-800/70 rounded-lg p-2 border border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+            FSI &amp; Floor Capacity
+          </div>
+          <div className="bg-slate-50 dark:bg-slate-800/70 rounded-lg p-2 border border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+            Statutory PDF Report
+          </div>
+        </div>
       </div>
     );
   }
@@ -78,8 +93,13 @@ export default function ResultCard({ result, requestPayload }) {
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
             Assessment Verdict
           </span>
-          <div className="mt-1">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             <VerdictBadge verdict={result.verdict} className="text-sm px-3.5 py-1.5" />
+            {result.indicative && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                Indicative — Unmapped Parcel
+              </span>
+            )}
           </div>
         </div>
 
@@ -120,20 +140,20 @@ export default function ResultCard({ result, requestPayload }) {
             </div>
             <div className="flex flex-col gap-1">
               <h3 className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                Plot Located Outside Pilot Coverage Area
+                Plot Located Outside Mapped Coverage Area
               </h3>
               <p className="text-xs text-amber-800 dark:text-amber-300/90 leading-relaxed">
-                The selected parcel boundaries lie outside the active pilot study jurisdiction (Tamil Nadu Industrial Pilot / Coimbatore SIDCO corridor). Statutory building parameters (FSI/FAR, setbacks, permitted land uses) cannot be evaluated for this parcel.
+                This parcel is outside the currently mapped GIS zone polygons and industrial estate corridors. Without a mapped zone, the system cannot automatically determine which municipal bylaws apply.
               </p>
             </div>
           </div>
 
           <div className="bg-white/90 dark:bg-slate-900/90 border border-amber-200/80 dark:border-amber-800/60 rounded-lg p-3 text-xs text-amber-900 dark:text-amber-300 flex flex-col gap-1.5">
             <span className="font-semibold text-[11px] uppercase tracking-wider text-amber-800 dark:text-amber-400">
-              How to Test Feasibility
+              How to Evaluate This Parcel
             </span>
             <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
-              Select one of the verified test parcels from the <strong>Preset Plots</strong> dropdown in Study Configuration, or upload a GeoJSON parcel located within Coimbatore, Tamil Nadu.
+              In <strong>Step 3 (State / Zone Fallback)</strong>, select your <strong>State</strong> and <strong>Zone</strong> to run an <em>Indicative</em> assessment—or pick a mapped industrial corridor / Preset Plot.
             </p>
           </div>
         </div>
@@ -161,7 +181,9 @@ export default function ResultCard({ result, requestPayload }) {
             <div className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-0.5">
               {result.maxFloorAreaSqM ? `${Math.round(result.maxFloorAreaSqM).toLocaleString()} m²` : 'N/A'}
             </div>
-            <span className="text-[10px] text-slate-400 dark:text-slate-500">FSI 1.50 Multiplier</span>
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">
+              FSI {result.appliedFar || '1.50'} Multiplier{result.appliedCondition ? ` · ${result.appliedCondition}` : ''}
+            </span>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-lg p-3">
@@ -209,6 +231,21 @@ export default function ResultCard({ result, requestPayload }) {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Environmental & Hazard Alerts (Layer 4) */}
+      {Array.isArray(result.environmentalAlerts) && result.environmentalAlerts.length > 0 && (
+        <div className="bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3.5 flex flex-col gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5" />
+            Environmental / Hazard Advisories
+          </span>
+          {result.environmentalAlerts.map((alert, idx) => (
+            <div key={idx} className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              <strong>{alert.name}:</strong> {alert.message}
+            </div>
+          ))}
         </div>
       )}
 
@@ -330,7 +367,7 @@ export default function ResultCard({ result, requestPayload }) {
           </div>
         ) : (
           <div className="bg-slate-50 dark:bg-slate-800 text-[10px] text-slate-500 dark:text-slate-400 p-2.5 rounded-lg border border-slate-200/60 dark:border-slate-700 leading-relaxed">
-            <strong>Statutory Basis:</strong> Tamil Nadu Combined Development and Building Rules, 2019 (TNCDBR-2019), Rule 36.
+            <strong>No Active Rule Matched:</strong> Select a State &amp; Zone in Step 3 or map this area in the Admin Panel.
           </div>
         )}
 
