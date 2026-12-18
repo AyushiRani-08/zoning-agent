@@ -4,16 +4,16 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
  * Generic request helper with automatic JSON parsing and error wrapping.
  */
 async function request(endpoint, options = {}) {
-  const { token, body, ...customOptions } = options;
+  const { body, ...customOptions } = options;
   const headers = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(body ? { 'Content-Type': 'application/json' } : {}),
     ...customOptions.headers,
   };
 
   const config = {
     ...customOptions,
     headers,
+    credentials: 'include',
     ...(body ? { body: JSON.stringify(body) } : {}),
   };
 
@@ -39,15 +39,15 @@ async function request(endpoint, options = {}) {
  * Helper to download binary files (PDFs) directly in the browser.
  */
 async function downloadBlob(endpoint, filename, options = {}) {
-  const { token, body, method = 'GET' } = options;
+  const { body, method = 'GET' } = options;
   const headers = {
     ...(body ? { 'Content-Type': 'application/json' } : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 
   const res = await fetch(`${API_BASE}${endpoint}`, {
     method,
     headers,
+    credentials: 'include',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
@@ -69,14 +69,14 @@ async function downloadBlob(endpoint, filename, options = {}) {
 
 // Feasibility API
 export const feasibilityApi = {
-  evaluate: (payload, token) =>
-    request('/feasibility', { method: 'POST', body: payload, token }),
+  evaluate: (payload) =>
+    request('/feasibility', { method: 'POST', body: payload }),
 
-  explain: (payload, token) =>
-    request('/feasibility/explain', { method: 'POST', body: payload, token }),
+  explain: (payload) =>
+    request('/feasibility/explain', { method: 'POST', body: payload }),
 
-  downloadPdf: (payload, token, filename = 'feasibility-report.pdf') =>
-    downloadBlob('/feasibility/pdf', filename, { method: 'POST', body: payload, token }),
+  downloadPdf: (payload, filename = 'feasibility-report.pdf') =>
+    downloadBlob('/feasibility/pdf', filename, { method: 'POST', body: payload }),
 
   regions: () =>
     request('/feasibility/regions', { method: 'GET' }),
@@ -99,71 +99,77 @@ export const authApi = {
   register: (name, email, password) =>
     request('/auth/register', { method: 'POST', body: { name, email, password } }),
 
-  getMe: (token) =>
-    request('/auth/me', { method: 'GET', token }),
+  getMe: () =>
+    request('/auth/me', { method: 'GET' }),
+
+  logout: () =>
+    request('/auth/logout', { method: 'POST' }),
 };
 
 // Reports API
 export const reportsApi = {
-  list: (token, page = 1, limit = 10) =>
-    request(`/reports?page=${page}&limit=${limit}`, { method: 'GET', token }),
+  list: (page = 1, limit = 10) =>
+    request(`/reports?page=${page}&limit=${limit}`, { method: 'GET' }),
 
-  getById: (id, token) =>
-    request(`/reports/${id}`, { method: 'GET', token }),
+  getById: (id) =>
+    request(`/reports/${id}`, { method: 'GET' }),
 
-  deleteById: (id, token) =>
-    request(`/reports/${id}`, { method: 'DELETE', token }),
+  deleteById: (id) =>
+    request(`/reports/${id}`, { method: 'DELETE' }),
 
-  downloadPdf: (id, token, filename = `feasibility-report-${id}.pdf`) =>
-    downloadBlob(`/reports/${id}/pdf`, filename, { method: 'GET', token }),
+  downloadPdf: (id, filename = `feasibility-report-${id}.pdf`) =>
+    downloadBlob(`/reports/${id}/pdf`, filename, { method: 'GET' }),
 };
 
 // Admin API (requires role === 'admin')
 export const adminApi = {
-  getStats: (token) =>
-    request('/admin/stats', { method: 'GET', token }),
+  getStats: () =>
+    request('/admin/stats', { method: 'GET' }),
 
   // Rules & LLM extraction
-  listRules: (token, status) =>
-    request(`/admin/rules${status ? `?status=${encodeURIComponent(status)}` : ''}`, { method: 'GET', token }),
+  listRules: (status) =>
+    request(`/admin/rules${status ? `?status=${encodeURIComponent(status)}` : ''}`, { method: 'GET' }),
 
-  createRule: (payload, token) =>
-    request('/admin/rules', { method: 'POST', body: payload, token }),
+  createRule: (payload) =>
+    request('/admin/rules', { method: 'POST', body: payload }),
 
-  extractRule: (bylawText, saveAsDraft, token) =>
-    request('/admin/rules/extract', { method: 'POST', body: { bylawText, saveAsDraft }, token }),
+  extractRule: (payload) =>
+    request('/admin/rules/extract', { method: 'POST', body: payload }),
 
-  updateRule: (id, payload, token) =>
-    request(`/admin/rules/${id}`, { method: 'PATCH', body: payload, token }),
+  updateRule: (id, payload) =>
+    request(`/admin/rules/${id}`, { method: 'PATCH', body: payload }),
 
-  approveRule: (id, token) =>
-    request(`/admin/rules/${id}/approve`, { method: 'POST', token }),
+  approveRule: (id) =>
+    request(`/admin/rules/${id}/approve`, { method: 'POST' }),
 
-  deleteRule: (id, token) =>
-    request(`/admin/rules/${id}`, { method: 'DELETE', token }),
+  deleteRule: (id) =>
+    request(`/admin/rules/${id}`, { method: 'DELETE' }),
 
   // Zones
-  listZones: (token) =>
-    request('/admin/zones', { method: 'GET', token }),
+  listZones: () =>
+    request('/admin/zones', { method: 'GET' }),
 
-  createZone: (payload, token) =>
-    request('/admin/zones', { method: 'POST', body: payload, token }),
+  createZone: (payload) =>
+    request('/admin/zones', { method: 'POST', body: payload }),
 
-  deleteZone: (id, token) =>
-    request(`/admin/zones/${id}`, { method: 'DELETE', token }),
+  approveZone: (id) =>
+    request(`/admin/zones/${id}/approve`, { method: 'POST' }),
+
+  deleteZone: (id) =>
+    request(`/admin/zones/${id}`, { method: 'DELETE' }),
 
   // All Reports
-  listReports: (token, page = 1, limit = 15, verdict) =>
+  listReports: (page = 1, limit = 15, verdict) =>
     request(
       `/admin/reports?page=${page}&limit=${limit}${verdict ? `&verdict=${encodeURIComponent(verdict)}` : ''}`,
-      { method: 'GET', token }
+      { method: 'GET' }
     ),
 
   // Users
-  listUsers: (token) =>
-    request('/admin/users', { method: 'GET', token }),
+  listUsers: () =>
+    request('/admin/users', { method: 'GET' }),
 
-  updateUserRole: (id, role, token) =>
-    request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role }, token }),
+  updateUserRole: (id, role) =>
+    request(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
 };
 

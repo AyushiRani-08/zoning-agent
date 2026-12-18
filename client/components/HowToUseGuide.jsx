@@ -14,7 +14,7 @@ const STEPS = [
   {
     num: '2',
     title: 'Set Use, Frontage & Road Width',
-    desc: 'Pick your intended use (warehouse, light industry, etc.), click the road-facing edge on the map, and enter road width.',
+    desc: 'Select the specifically sourced agricultural-warehouse use, mark the road-facing edge, and enter the measured road width.',
     icon: Sliders,
     color: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60',
   },

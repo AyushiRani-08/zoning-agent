@@ -8,39 +8,39 @@ const PRESET_PLOTS = [
   {
     name: 'Standard 40x50m Industrial Plot (2,000 m²)',
     area: '2,000 m²',
-    intendedUse: 'warehouse',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 0,
     coordinates: [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]],
   },
   {
     name: 'Deep 30x60m Logistics Plot (1,800 m²)',
     area: '1,800 m²',
-    intendedUse: 'warehouse',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 1,
     coordinates: [[[76.961, 11.001], [76.9613, 11.001], [76.9613, 11.0016], [76.961, 11.0016], [76.961, 11.001]]],
   },
   {
     name: 'Major 100x100m Distribution Center (10,000 m²)',
     area: '10,000 m²',
-    intendedUse: 'light_industry',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 0,
     coordinates: [[[76.965, 11.005], [76.966, 11.005], [76.966, 11.006], [76.965, 11.006], [76.965, 11.005]]],
   },
   {
     name: 'Constrained 10x20m Plot (200 m² — Sub-scale)',
     area: '200 m²',
-    intendedUse: 'warehouse',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 0,
     coordinates: [[[76.962, 11.002], [76.9621, 11.002], [76.9621, 11.0022], [76.962, 11.0022], [76.962, 11.002]]],
   },
 ];
 
 const INTENDED_USES = [
-  { value: 'warehouse', label: 'Warehouse / Logistics Hub', tag: 'Permitted in IND-1' },
-  { value: 'light_industry', label: 'Light Industry / Assembly', tag: 'Permitted in IND-1' },
-  { value: 'cold_storage', label: 'Cold Storage Facility', tag: 'Conditional in IND-1' },
-  { value: 'residential', label: 'Residential Housing', tag: 'Prohibited in IND-1' },
-  { value: 'hazardous_chemicals', label: 'Chemical Refining', tag: 'Prohibited in IND-1' },
+  {
+    value: 'agricultural_warehouse_non_refrigerated',
+    label: 'Agricultural warehouse (non-refrigerated)',
+    tag: 'TNCDBR Green industry, Annexure VI item 181',
+  },
 ];
 
 export default function StudyControls({

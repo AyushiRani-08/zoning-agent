@@ -2,112 +2,99 @@ const mongoose = require('mongoose');
 const turf = require('@turf/turf');
 const Zone = require('../../models/Zone');
 const Rule = require('../../models/Rule');
-const pilotRules = require('../../rules/pilotRules');
-const {
-  NATIONAL_DEFAULT_RULE,
-  getRuleForRegionAndZone,
-  findEstateByPoint,
-  isWithinIndia,
-  inferStateByPoint,
-} = require('../../rules/panIndiaRules');
 
 /**
- * Looks up the municipal zone and corresponding building rules for a plot.
- * Resolution order (4-Layer Pan-India Strategy):
- *   1. Official MongoDB Zone ($geoIntersects) -> active DB Rule
- *   2. Layer 1 Pan-India Industrial Estate corridor (IILB)
- *   3. Layer 3 User-selected State + Zone override (marked indicative: true)
- *   4. Offline pilot bounds fallback (Coimbatore / Tamil Nadu)
+ * Resolves only active, sourced records. Missing map coverage is not guessed.
  *
  * @param {Object} plot - GeoJSON Polygon
  * @param {Object} options - { overrideRegion?, overrideZoneCode? }
  */
 async function lookupZoneAndRules(plot, options = {}) {
   const isDbConnected = mongoose.connection.readyState === 1;
-  const plotCenter = turf.centroid(turf.polygon(plot.coordinates)).geometry.coordinates;
-  const [lng, lat] = plotCenter;
 
-  // 1. Official MongoDB $geoIntersects lookup
   if (isDbConnected) {
     try {
-      const zone = await Zone.findOne({
+      const candidates = await Zone.find({
+        status: 'active',
+        sourceUrl: { $exists: true, $ne: '' },
+        effectiveDate: { $lte: new Date() },
+        $or: [{ effectiveUntil: null }, { effectiveUntil: { $gt: new Date() } }],
         geometry: {
           $geoIntersects: {
             $geometry: plot,
           },
         },
       }).lean();
+      const containedZones = candidates.filter((candidate) => {
+        if (!candidate.source || !candidate.sourceReference || !candidate.effectiveDate) return false;
+        const zoneFeature = turf.feature(candidate.geometry);
+        const plotFeature = turf.polygon(plot.coordinates);
+        return turf.booleanContains(zoneFeature, plotFeature);
+      });
 
+      if (containedZones.length > 1) {
+        console.error(`[Zoning] Parcel is fully contained by ${containedZones.length} active zones; refusing ambiguous classification.`);
+        return {
+          zone: null,
+          rules: null,
+          outsideCoverage: true,
+          indicative: false,
+          coverageSource: 'ambiguous_zone_match',
+        };
+      }
+
+      const zone = containedZones[0];
       if (zone) {
-        const rule = await Rule.findOne({ zoneCode: zone.code, status: 'active' }).lean();
+        const rule = await findActiveRule(zone.code, zone.region);
+        if (rule && !hasCompleteRuleSources(rule)) {
+          console.error(`[Zoning] Active rule ${rule.ruleVersion} has incomplete source metadata.`);
+          return {
+            zone,
+            rules: null,
+            outsideCoverage: true,
+            indicative: false,
+            coverageSource: 'incomplete_rule_sources',
+          };
+        }
         return {
           zone,
-          rules: rule || getRuleForRegionAndZone(zone.region, zone.code) || pilotRules,
-          outsideCoverage: false,
+          rules: rule,
+          outsideCoverage: !rule,
           indicative: false,
-          coverageSource: 'official_zone_map',
+          coverageSource: rule ? 'sourced_database_zone' : 'no_active_rule',
         };
       }
     } catch (err) {
-      console.warn('[Zoning] DB lookup error, falling back:', err.message);
+      console.error('[Zoning] Database lookup failed:', err.message);
+      throw err;
     }
   }
 
-  // 2. Layer 1: Pan-India Industrial Estate Corridors (SIPCOT, MIDC, KIADB, GIDC, TSIIC, UPSIDA, HSIIDC)
-  const estate = findEstateByPoint(lng, lat);
-  if (estate) {
-    let dbRule = null;
-    if (isDbConnected) {
-      dbRule = await Rule.findOne({ zoneCode: estate.code, status: 'active' }).lean().catch(() => null);
-    }
-    const estateRule = dbRule || getRuleForRegionAndZone(estate.region, estate.code) || pilotRules;
+  if (!isDbConnected) {
     return {
-      zone: { code: estate.code, name: estate.name, region: estate.region },
-      rules: estateRule,
-      outsideCoverage: false,
+      zone: null,
+      rules: null,
+      outsideCoverage: true,
       indicative: false,
-      coverageSource: 'industrial_estate_corridor',
+      coverageSource: 'database_unavailable',
     };
   }
 
-  // 3. Layer 3: User-selected State + Zone override for unmapped parcels
-  if (options.overrideRegion) {
-    let dbRule = null;
-    if (isDbConnected && options.overrideZoneCode) {
-      dbRule = await Rule.findOne({ zoneCode: options.overrideZoneCode, status: 'active' }).lean().catch(() => null);
-    }
-    const stateRule = dbRule || getRuleForRegionAndZone(options.overrideRegion, options.overrideZoneCode);
-    if (stateRule) {
+  if (options.overrideZoneCode) {
+    const rule = await findActiveRule(options.overrideZoneCode, options.overrideRegion);
+    if (rule && hasCompleteRuleSources(rule)) {
       return {
         zone: {
-          code: stateRule.zoneCode,
-          name: `${stateRule.zoneName} (User Selected)`,
-          region: options.overrideRegion,
+          code: rule.zoneCode,
+          name: `${rule.zoneName} (User Selected)`,
+          region: rule.region,
         },
-        rules: stateRule,
+        rules: rule,
         outsideCoverage: false,
         indicative: true,
-        coverageSource: 'user_override',
+        coverageSource: 'user_selected_sourced_rule',
       };
     }
-  }
-
-  // 4. Pan-India Automatic Indicative Fallback (anywhere within India)
-  if (isWithinIndia(lng, lat)) {
-    const inferredState = inferStateByPoint(lng, lat);
-    const stateRule = inferredState ? getRuleForRegionAndZone(inferredState) : null;
-    const fallbackRule = stateRule || NATIONAL_DEFAULT_RULE;
-    return {
-      zone: {
-        code: fallbackRule.zoneCode,
-        name: `${fallbackRule.zoneName} (Indicative)`,
-        region: inferredState || 'India',
-      },
-      rules: fallbackRule,
-      outsideCoverage: false,
-      indicative: true,
-      coverageSource: inferredState ? 'pan_india_state_fallback' : 'pan_india_national_fallback',
-    };
   }
 
   return {
@@ -115,8 +102,42 @@ async function lookupZoneAndRules(plot, options = {}) {
     rules: null,
     outsideCoverage: true,
     indicative: false,
-    coverageSource: 'none',
+    coverageSource: 'no_sourced_zone',
   };
+}
+
+function hasCompleteRuleSources(rule) {
+  const requiredFields = [
+    'permittedUses',
+    'far',
+    'minRoadWidthM',
+    'maxHeightM',
+    'groundCoveragePct',
+    'setbacks.front',
+    'setbacks.side',
+    'setbacks.rear',
+  ];
+  const sourceKeys = rule.fieldSources instanceof Map
+    ? Object.fromEntries(rule.fieldSources)
+    : rule.fieldSources || {};
+  const sourceDocuments = rule.sourceDocuments || [];
+  const documentsByKey = new Map(sourceDocuments.map((source) => [source.key, source]));
+  return Boolean(rule.effectiveDate)
+    && requiredFields.every((field) => {
+      const source = documentsByKey.get(sourceKeys[field]);
+      return source && source.url && source.reference && source.effectiveDate;
+    });
+}
+
+async function findActiveRule(zoneCode, region) {
+  const filter = {
+    zoneCode,
+    status: 'active',
+    effectiveDate: { $lte: new Date() },
+    $or: [{ effectiveUntil: null }, { effectiveUntil: { $gt: new Date() } }],
+  };
+  if (region) filter.region = region;
+  return Rule.findOne(filter).sort({ effectiveDate: -1 }).lean();
 }
 
 module.exports = { lookupZoneAndRules };

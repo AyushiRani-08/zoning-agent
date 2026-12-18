@@ -1,20 +1,36 @@
 const jwt = require('jsonwebtoken');
 const { AppError } = require('../utils/errors');
-const User = require('../models/User');
+const { getJwtSecret } = require('../config/security');
+
+const COOKIE_NAME = 'zoning_session';
+
+function getCookieValue(req, name = COOKIE_NAME) {
+  const cookies = (req.headers.cookie || '').split(';');
+  for (const cookie of cookies) {
+    const separator = cookie.indexOf('=');
+    if (separator < 0 || cookie.slice(0, separator).trim() !== name) continue;
+    try {
+      return decodeURIComponent(cookie.slice(separator + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 /**
- * Verifies the JWT from the Authorization header.
+ * Verifies the JWT from the HttpOnly session cookie.
  * Attaches req.user = { id, role } on success.
  */
 async function authenticate(req, res, next) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return next(new AppError('UNAUTHORIZED', 'Missing or malformed Authorization header', 401));
-  }
-
-  const token = authHeader.slice(7);
+  const token = getCookieValue(req);
+  if (!token) return next(new AppError('UNAUTHORIZED', 'Authentication required', 401));
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const origin = req.get('origin');
+    if (origin && origin !== (process.env.CLIENT_ORIGIN || 'http://localhost:3000')) {
+      return next(new AppError('FORBIDDEN', 'Cross-origin authenticated requests are not allowed', 403));
+    }
+    const payload = jwt.verify(token, getJwtSecret());
     req.user = { id: payload.sub, role: payload.role };
     next();
   } catch (err) {
@@ -38,5 +54,5 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authenticate, requireRole };
+module.exports = { authenticate, requireRole, getCookieValue, COOKIE_NAME };
 

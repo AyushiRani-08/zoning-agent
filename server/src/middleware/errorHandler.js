@@ -5,7 +5,7 @@ function notFound(req, res, next) {
 }
 
 // Calculator errors are thrown as 'CODE: message'. Turn them into 400s with a code.
-function errorHandler(err, req, res, next) {
+function errorHandler(err, req, res, _next) {
   let { code, status, message, details } = err;
   if (!code) {
     const m = /^([A-Z_]+): (.*)$/.exec(err.message || '');

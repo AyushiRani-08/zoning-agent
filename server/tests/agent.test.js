@@ -3,22 +3,30 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-require('dotenv').config();
-const { explainFeasibilityStudy, generateFallbackExplanation } = require('../src/services/agent/explainer');
-const { extractRuleFromBylawText } = require('../src/services/agent/ruleExtractor');
+delete process.env.GEMINI_API_KEY;
+const mongoose = require('mongoose');
+const { connectDB } = require('../src/config/db');
+const { generateFallbackExplanation } = require('../src/services/agent/explainer');
+const { extractFallbackRules } = require('../src/services/agent/ruleExtractor');
+const { checkExplanationNumbers } = require('../src/services/agent/numberGuard');
 const app = require('../src/app');
 
 let server, base;
 test.before(async () => {
+  const connected = await connectDB();
+  assert.strictEqual(connected, true, 'Agent API tests require the isolated MongoDB test service');
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://localhost:${server.address().port}`;
 });
 
-test.after(() => server.close());
+test.after(async () => {
+  server.close();
+  await mongoose.disconnect();
+});
 
 const sampleStudy = {
   verdict: 'feasible',
-  intendedUse: 'warehouse',
+  intendedUse: 'agricultural_warehouse_non_refrigerated',
   zoneCode: 'IND-1',
   zoneName: 'Coimbatore Industrial Corridor',
   plotAreaSqM: 2000,
@@ -33,8 +41,17 @@ const sampleStudy = {
     { edgeIndex: 3, type: 'side', setbackM: 3, lengthM: 55.6 },
   ],
   reasons: [
-    'Use "warehouse" is permitted in zone IND-1 under TNCDBR 2019 Rule 36.',
+    'Use "agricultural_warehouse_non_refrigerated" is permitted in zone IND-1.',
     'Clear buildable footprint of 986 m² remains after applying statutory setbacks.',
+  ],
+  appliedFar: 2,
+  minRoadWidthM: 7,
+  maxHeightM: 19.5,
+  ruleSources: [
+    { title: 'TNCDBR', reference: 'G.O. Ms. No. 154 Rule 36 Table C; G.O. Ms. No. 194 Rule 36', effectiveDate: '2026-10-26' },
+  ],
+  derivation: [
+    { output: 'maxFloorAreaSqM', value: 3000, formula: 'plot area × normally permissible FSI' },
   ],
 };
 
@@ -47,36 +64,48 @@ test('Unit: generateFallbackExplanation produces valid structured analysis', () 
   assert.strictEqual(res.source, 'deterministic-fallback');
 });
 
-test('Unit: explainFeasibilityStudy generates explanation via Gemini', async () => {
-  const res = await explainFeasibilityStudy(sampleStudy);
-  assert.ok(res.executiveSummary, 'Must have executiveSummary');
-  assert.ok(res.spatialAnalysis, 'Must have spatialAnalysis');
-  assert.ok(res.primaryBottleneck, 'Must have primaryBottleneck');
-  assert.ok(Array.isArray(res.actionableAdvice), 'Must have actionableAdvice array');
-  assert.ok(['gemini-3.8-flash', 'deterministic-fallback'].includes(res.source));
+test('Unit: numeric guard accepts sourced values and rejects invented values', () => {
+  const sourced = {
+    executiveSummary: 'The assessed plot area is 2,000 m² under Rule 36.',
+    spatialAnalysis: '',
+    primaryBottleneck: '',
+    actionableAdvice: [],
+  };
+  assert.strictEqual(checkExplanationNumbers(sourced, sampleStudy).passed, true);
+  const invented = { ...sourced, executiveSummary: 'The plot area is 2,000 m² and the approval takes 30 days.' };
+  const check = checkExplanationNumbers(invented, sampleStudy);
+  assert.strictEqual(check.passed, false);
+  assert.deepStrictEqual(check.unsupported, ['30']);
 });
 
-test('Unit: extractRuleFromBylawText parses statutory parameters with draft status', async () => {
+test('Unit: deterministic extractor keeps only source-backed values as a draft', () => {
   const bylawSnippet = `
-    Rule 36. Planning Parameters for Industries.
-    Zone Code: IND-1.
-    Maximum FSI: 1.50. Maximum Ground Coverage: 75%.
-    Maximum Height: 18.30m. Minimum Road Width: 7.0m.
-    Setbacks: Front 6.0m, Side 3.0m, Rear 2.0m.
-    Permitted Uses: Warehousing, light assembly, packaging.
-    Conditional Uses: Cold storage depots.
-    Source: TNCDBR 2019 Rule 36.
+    Rule 36. Zone Code: IND-1. Zone Name: Industrial Use Zone.
+    Normally Permissible FSI: 2.0. No restriction on plot coverage.
+    Maximum Height: 19.50m. Minimum Road Width: 7.0m.
+    Setbacks: Front 1.5m, Side 3.0m, Rear 2.0m.
+    Permitted Uses: agricultural warehouse without refrigeration.
+    Conditional Uses: none.
+    Source: TNCDBR 2025 Rule 36 Table C and Annexure VI item 181.
   `;
 
-  const extracted = await extractRuleFromBylawText(bylawSnippet);
+  const extracted = extractFallbackRules(bylawSnippet);
   assert.strictEqual(extracted.zoneCode, 'IND-1');
-  assert.strictEqual(extracted.far, 1.5);
-  assert.strictEqual(extracted.groundCoveragePct, 75);
-  assert.strictEqual(extracted.setbacks.front, 6);
+  assert.strictEqual(extracted.far, 2);
+  assert.strictEqual(extracted.groundCoveragePct, null);
+  assert.strictEqual(extracted.maxHeightM, 19.5);
+  assert.strictEqual(extracted.setbacks.front, 1.5);
   assert.strictEqual(extracted.setbacks.side, 3);
   assert.strictEqual(extracted.setbacks.rear, 2);
-  assert.strictEqual(extracted.status, 'draft', 'Extracted rules must be marked draft per Assumption A29');
-  assert.ok(extracted.permittedUses.length >= 1);
+  assert.strictEqual(extracted.status, 'draft');
+  assert.deepStrictEqual(extracted.permittedUses, ['agricultural warehouse without refrigeration']);
+});
+
+test('Unit: deterministic extractor rejects missing legal values rather than inventing defaults', () => {
+  assert.throws(
+    () => extractFallbackRules('Rule 36, Zone Code: IND-1.'),
+    /EXTRACTION_INCOMPLETE/
+  );
 });
 
 test('API: POST /api/feasibility/explain returns explanation for plot', async () => {
@@ -84,8 +113,11 @@ test('API: POST /api/feasibility/explain returns explanation for plot', async ()
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      intendedUse: 'warehouse',
+      intendedUse: 'agricultural_warehouse_non_refrigerated',
       frontEdgeIndex: 0,
+      roadWidthM: 7,
+      overrideRegion: 'Tamil Nadu',
+      overrideZoneCode: 'IND-1',
       plot: {
         type: 'Polygon',
         coordinates: [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]],

@@ -2,7 +2,8 @@ const { Router } = require('express');
 const { z } = require('zod');
 const validate = require('../middleware/validate');
 const { authenticate } = require('../middleware/auth');
-const { register, login, getMe } = require('../controllers/authController');
+const { register, login, logout, getMe } = require('../controllers/authController');
+const { authRateLimit } = require('../middleware/rateLimit');
 
 const registerSchema = z.object({
   name: z.string().min(2).max(80),
@@ -16,8 +17,9 @@ const loginSchema = z.object({
 });
 
 const router = Router();
-router.post('/register', validate(registerSchema), register);
-router.post('/login', validate(loginSchema), login);
+router.post('/register', authRateLimit, validate(registerSchema), register);
+router.post('/login', authRateLimit, validate(loginSchema), login);
+router.post('/logout', logout);
 router.get('/me', authenticate, getMe);
 
 module.exports = router;

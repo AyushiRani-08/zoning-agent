@@ -24,10 +24,10 @@ const INITIAL_PLOT = {
 };
 
 export default function FeasibilityStudioPage() {
-  const { token, user } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   const [plot, setPlot] = useState(INITIAL_PLOT);
-  const [intendedUse, setIntendedUse] = useState('warehouse');
+  const [intendedUse, setIntendedUse] = useState('agricultural_warehouse_non_refrigerated');
   const [frontEdgeIndex, setFrontEdgeIndex] = useState(0);
   const [roadWidthM, setRoadWidthM] = useState('');
   const [overrideRegion, setOverrideRegion] = useState('');
@@ -72,10 +72,10 @@ export default function FeasibilityStudioPage() {
         ...(overrideZoneCode ? { overrideZoneCode } : {}),
       };
 
-      const res = await feasibilityApi.evaluate(payload, token);
+      const res = await feasibilityApi.evaluate(payload);
       setResult(res);
 
-      if (res.reportId && token) {
+      if (res.reportId && isAuthenticated) {
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 6000);
       }

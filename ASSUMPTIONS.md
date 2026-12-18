@@ -32,21 +32,21 @@ Status values: **Active** (in use), **To verify** (in use but needs a source che
 | ID | Assumption | Why | If wrong, impact | Status |
 |---|---|---|---|---|
 | A1 | The pilot region is **Tamil Nadu**, governed by the **Tamil Nadu Combined Development and Building Rules, 2019 (TNCDBR)** and its amendments. | One statewide rulebook is far simpler than separate rules per city. | Rules data and zone maps must be replaced; calculation code stays the same. | Active |
-| A2 | The 45% demo covers **one city or industrial area** within Tamil Nadu: [city/area to be fixed by author]. | A single area keeps data collection realistic. | Seed data changes only. | Active |
-| A3 | The first supported intended uses are **warehouse** and **light industry**. Other uses are reported as "not supported yet". | Matches BookMyWarehouse's business and keeps the rule set small. | Add uses to the rules data. | Active |
-| A4 | Only **one zone type** (industrial) is modelled at 45%, with a flat set of values per zone. | Conditional rules (road width, plot size) add complexity that is not needed for a first demo. | Rules schema needs condition support (planned for later). | Active |
+| A2 | No pilot city has approved, digitized zoning polygons yet. | A map image or proposed land-use PDF is not equivalent to verified GIS geometry. | Automatic parcel lookup remains unavailable until authoritative polygons are imported and reviewed. | To verify |
+| A3 | The only seeded intended use is **warehousing agricultural products without refrigeration** (Green industry, Annexure VI item 181). Other warehouse or industrial uses are unsupported. | Rule 36's Green-industry category and Annexure VI item 181 are narrower than "warehouse" generally. | Add only after source review and a new hand-checked test pack. | Confirmed |
+| A4 | The sourced fixture models one Green-industry rule with road-width setback bands. Local-body-specific minimum road width is not yet resolved by the calculator. | Rule 36 Table A has different minimums for different local-body categories. | Keep the fixture draft until local-body type is represented and reviewed. | To verify |
 | A5 | Results are **indicative, not legal advice**. Every report carries a disclaimer. | A feasibility tool does not replace a licensed planner or the approving authority. | Wording of the disclaimer. | Active |
 
 ### 2.2 Rules and data
 
 | ID | Assumption | Why | If wrong, impact | Status |
 |---|---|---|---|---|
-| A6 | The governing text for industrial parameters is **Rule 36 (Planning Parameters of Industries)** of TNCDBR 2019 (Page 47). Warehouses are verified permitted in Industrial Zone via Rule 33 & Annexure XVIII cl. 1(iv) & cl. 1(vi). | Rule 36 holds industrial FSI, setback (front 6m, side 3m, rear 2m), height (18.3m), and road-width (7m) tables. | None; verified from official TNCDBR 2019 gazette copy. | Confirmed |
-| A7 | The base 2019 rules are modified by later gazette amendments. Amendments touching **Rule 36, Rule 2 definitions, Annexure IV (parking) and Annexure XXVII (industrial self-certification)** override the base text. | These are the parts the calculator relies on. | Rule values and their source references change. | **To verify** |
-| A8 | G.O. (Ms) No. 194 of 26 October 2026 is treated as a real amendment, but the only source seen so far is a secondary explainer. The **gazette copy must be read** before its values are used. | Secondary sources can be wrong. | Industrial table values. | **To verify** |
+| A6 | The supported use is listed in **TNCDBR 2019, Annexure VI item 181**; its industrial planning parameters are in **Rule 36**, as amended. | The official 2025 Gazette was checked directly; item 181 is warehousing of agricultural products without refrigeration. | Do not generalize this rule to other warehouses or industries. | Confirmed |
+| A7 | G.O. Ms. No. 154 (7 Oct 2025) amends the industry categories and Rule 36 planning table. G.O. Ms. No. 194 (26 Oct 2026) changes Rule 36's maximum-height entry and note to 19.50 m. | Both official Gazette PDFs were text-extracted and checked against the stored values. | Recheck when subsequent amendments are published. | Confirmed |
+| A8 | Rule 36 Table A minimum road width is 7 m for Corporations, Municipalities, and Town Panchayats, and 6 m for Peri-Urban/Village Panchayats. The app currently represents only 7 m. | The single `minRoadWidthM` field cannot encode local-body type. | Keep the rule draft until local-body applicability is represented and legally reviewed. | To verify |
 | A9 | Each rule value is stored with its **source** (document, rule number, page) and an **effective date**. A value without a source is not used. | Traceability and the ability to reproduce old reports. | None; this is a design rule. | Active |
 | A10 | FSI and FAR mean the same thing in this project. | Tamil Nadu uses "FSI"; the brief says "FAR". | Naming only. | Active |
-| A11 | Zone boundaries come from the **master plan or detailed development plan** of the pilot area, digitized manually in QGIS where only PDFs or images exist. | Digital zone data is often unavailable. | Time spent on digitizing; accuracy of zone lookup. | Active |
+| A11 | Zone boundaries must come from an approved master plan or detailed development plan and be digitized/validated before import. No approved polygons are currently shipped or seeded. | Official Coimbatore downloads provide maps and schedules, not app-ready approved GIS geometry. | Automatic lookup fails closed without an active sourced polygon. | To verify |
 | A12 | Environmental features (water bodies, roads, protected areas) are **not** included in the 45% build. Only plot-boundary setbacks are applied. | Keeps the first calculator verifiable by hand. | Add `environmentalFeatures` data and buffer step later. | Active |
 
 ### 2.3 Calculation
@@ -55,12 +55,12 @@ Status values: **Active** (in use), **To verify** (in use but needs a source che
 |---|---|---|---|---|
 | A13 | Plot input is a **GeoJSON polygon** in WGS84, coordinates as **[longitude, latitude]**. Survey number and address lookup are out of scope. | Simplest reliable input. | Add lookup services later. | Active |
 | A14 | The first calculator version applies the **largest setback uniformly** to all sides (conservative). | Easy to verify by hand and never over-estimates buildable area. | Buildable area is understated for plots with smaller side setbacks. | Active |
-| A15 | Applies **front (6m), rear (2m) and side (3m) setbacks per edge**, with the **front edge marked by the user** (or falls back to uniform 6m if unspecified). | The system cannot know which side faces the road; per-edge geometry accurately reflects usable footprint. | Implemented via `computePerEdgeFootprint` with local metric projection. | Confirmed |
+| A15 | Applies Green-industry front setbacks from 1.5m to 6m by abutting-road width, with **2m side and rear setbacks**, when the user marks the front edge; otherwise it uses the largest applicable setback uniformly. | Rule 36 Table D in G.O. Ms. No. 154 (2025). | Implemented via `computePerEdgeFootprint` with local metric projection. | Confirmed |
 | A16 | Maximum floor area = **FSI x plot area**. Maximum footprint = the smaller of the setback footprint and the ground-coverage cap (if the rule gives one). | Standard definition used in the rules. | Formula changes if the rule defines exclusions from FSI. | Active |
 | A17 | Area is measured with **Turf.js** (geodesic). Results are cross-checked against QGIS on sample plots. | Keeps the stack in JavaScript. | Switch to projected-CRS calculation if differences are material. | Active |
 | A18 | A buildable footprint under **200 sq m** is treated as "not useful" for a warehouse. | Placeholder threshold. | Tune the constant. | **To verify** |
 | A19 | Verdicts are: `feasible`, `conditionally_feasible`, `not_feasible`, and `cannot_assess` (outside coverage or rules missing). Missing data never produces a guess. | Safety and honesty. | None. | Active |
-| A20 | Statutory rule values are sourced directly from TNCDBR 2019 Rule 36 (p. 47): FSI 1.50, min road width 7.0m, max height 18.30m, setbacks front 6.0m, side 3.0m, rear 2.0m. (Uniform buffer applies 6.0m). | Replaced placeholders in pilotRules.js with verified statutory values from TNCDBR 2019 gazette copy. | None. | Confirmed |
+| A20 | The current fixture cites FSI 2, no plot-coverage cap, Green front setbacks 1.5/3/4.5/6m by road width, side/rear setbacks 2m, and max height 19.50m. Minimum road width is body-dependent (7m or 6m) and not fully modelled. | Checked against official G.O. Ms. No. 154 (2025), Annexure VI item 181, and G.O. Ms. No. 194 (2026). | Do not activate the draft until the local-body threshold and applicability are reviewed. | Confirmed |
 
 ### 2.4 Technology
 
@@ -100,7 +100,7 @@ Status values: **Active** (in use), **To verify** (in use but needs a source che
 - Payments, subscriptions and API keys
 - Flood, CRZ, protected-area and road-access checks
 - Survey number or address lookup
-- Conditional rules (road width, plot size) and parking norms
+- Local-body-aware minimum road-width evaluation and parking norms
 - Chat about reports and bylaw search over large document sets
 - Production hosting, monitoring and backups
 - Branded or multi-template reports
@@ -109,12 +109,11 @@ Status values: **Active** (in use), **To verify** (in use but needs a source che
 
 ## 4. Items that must be verified before they are relied on
 
-1. [VERIFIED] Download TNCDBR 2019 and read the gazette copy (G.O.(Ms) No.18 dated 04.02.2019) (A6, A7).
-2. [VERIFIED] Confirm whether warehouses are covered by Rule 36 or another rule: Warehouses permitted in Industrial Zone via Rule 33 & Annexure XVIII cl. 1(iv) & cl. 1(vi); parameters governed by Rule 36 (A6).
-3. [VERIFIED] Read Rule 36's tables and record statutory values: FSI 1.50, min road width 7.0m, max height 18.30m, front setback 6.0m, side setback 3.0m, rear setback 2.0m (Page 47) (A9, A20).
-4. Check whether any value depends on **plot size or road width** (A4). (Rule 36 notes road width min 7m; front setback varies for cottage industries but is fixed 6.0m for Green/Orange).
-5. Get the master plan or zoning map for the chosen area and confirm it is the current one (A11).
-6. Cross-check three plot areas against QGIS (A17).
+1. [VERIFIED] Read G.O. Ms. No. 154 (2025) and confirm Annexure VI item 181, FSI 2, no plot-coverage cap, the Green front-setback bands, and 2m side/rear setbacks (A6, A7, A15, A20).
+2. [VERIFIED] Read G.O. Ms. No. 194 (2026) and confirm the Rule 36 maximum height is amended to 19.50m (A7, A20).
+3. Model and verify the 7m/6m local-body minimum-road-width distinction before approving the rule for production (A4, A8, A20).
+4. Obtain authoritative zoning polygons, digitize/validate them, and record source/effective dates before enabling automatic coverage (A2, A11).
+5. Cross-check additional plot areas against QGIS (A17).
 
 ---
 
@@ -136,7 +135,8 @@ These do not block work, but a reply would change an assumption.
 | Date | ID | Change | Reason | Decided by |
 |---|---|---|---|---|
 | 10 Nov 2026 | All | Initial version | Mentor unreachable; proceeding on documented assumptions | Author |
-| 10 Nov 2026 | A6, A20 | Confirmed Rule 36 parameters & land use legality from official TNCDBR 2019 gazette copy; updated pilotRules.js (rear setback set to statutory 2.0m, road width 7m, height 18.3m, parking norms added) | Official TNCDBR 2019 gazette provided | Author |
+| 10 Nov 2026 | A6, A20 | Recorded the initial Rule 36 interpretation in `pilotRules.js`; its values were later superseded by the 2025 and 2026 amendments. | The original review did not account for the later Gazette changes. | Author |
 | 10 Nov 2026 | A15 | Implemented per-edge setbacks (`setback.js` with local metric projection & line intersection); updated `calculator.js`, API controller, and Zod schema with unit tests | Implemented feature | Author |
+| 18 Dec 2026 | A6–A8, A15, A20 | Checked G.O. Ms. No. 154 (2025) and G.O. Ms. No. 194 (2026) against the official Gazette PDFs; corrected Green side setback to 2m and recorded the local-body road-width distinction. The rule fixture remains draft pending applicability review. | Prevent stale or statewide-overgeneralized values from being activated. | Author |
 
 When an assumption changes, mark the old row **Changed**, add the new one, and add a line here.

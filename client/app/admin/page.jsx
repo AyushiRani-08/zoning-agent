@@ -39,7 +39,7 @@ const STATUS_BADGE = {
 };
 
 export default function AdminPanelPage() {
-  const { token, user, loading: authLoading } = useAuth();
+  const { isAuthenticated, user, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState('overview');
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -53,23 +53,32 @@ export default function AdminPanelPage() {
   const [ruleFilter, setRuleFilter] = useState('');
   const [rulesLoading, setRulesLoading] = useState(false);
   const [bylawText, setBylawText] = useState('');
+  const [extractSourceUrl, setExtractSourceUrl] = useState('');
+  const [extractSourceReference, setExtractSourceReference] = useState('');
+  const [extractEffectiveDate, setExtractEffectiveDate] = useState('');
   const [extracting, setExtracting] = useState(false);
   const [extractedPreview, setExtractedPreview] = useState(null);
   const [showNewRuleForm, setShowNewRuleForm] = useState(false);
   const [newRule, setNewRule] = useState({
-    zoneCode: '',
-    zoneName: '',
-    far: '1.5',
-    groundCoveragePct: '60',
-    maxHeightM: '18.3',
+    zoneCode: 'IND-1',
+    zoneName: 'Industrial Use Zone',
+    region: 'Tamil Nadu',
+    applicability: 'Green-category agricultural warehouse without refrigeration',
+    industryCategory: 'Green industries',
+    far: '2',
+    farBasis: 'Normally permissible FSI',
+    groundCoveragePct: '',
+    maxHeightM: '19.5',
     minRoadWidthM: '7.0',
     front: '6.0',
     side: '3.0',
     rear: '2.0',
-    permittedUses: 'warehouse, light_industry',
+    permittedUses: 'agricultural_warehouse_non_refrigerated',
     conditionalUses: '',
     source: '',
-    status: 'draft',
+    sourceUrl: '',
+    sourceReference: '',
+    effectiveDate: '',
   });
 
   // Zones
@@ -78,9 +87,13 @@ export default function AdminPanelPage() {
   const [showNewZoneForm, setShowNewZoneForm] = useState(false);
   const [newZone, setNewZone] = useState({
     code: 'IND-1',
-    name: 'Coimbatore Industrial Belt',
+    name: '',
     region: 'Tamil Nadu',
-    coordinatesJson: '[[[76.95,10.99],[76.98,10.99],[76.98,11.02],[76.95,11.02],[76.95,10.99]]]',
+    source: '',
+    sourceUrl: '',
+    sourceReference: '',
+    effectiveDate: '',
+    coordinatesJson: '',
   });
 
   // Reports
@@ -95,7 +108,7 @@ export default function AdminPanelPage() {
   const [users, setUsers] = useState([]);
   const [usersLoading, setUsersLoading] = useState(false);
 
-  const isAdmin = Boolean(token && user?.role === 'admin');
+  const isAdmin = Boolean(isAuthenticated && user?.role === 'admin');
 
   const flashNotice = (msg) => {
     setNotice(msg);
@@ -106,46 +119,46 @@ export default function AdminPanelPage() {
     if (!isAdmin) return;
     setStatsLoading(true);
     try {
-      const data = await adminApi.getStats(token);
+      const data = await adminApi.getStats();
       setStats(data);
     } catch (err) {
       setError(err.message);
     } finally {
       setStatsLoading(false);
     }
-  }, [isAdmin, token]);
+  }, [isAdmin]);
 
   const loadRules = useCallback(async () => {
     if (!isAdmin) return;
     setRulesLoading(true);
     try {
-      const data = await adminApi.listRules(token, ruleFilter || undefined);
+      const data = await adminApi.listRules(ruleFilter || undefined);
       setRules(data.rules || []);
     } catch (err) {
       setError(err.message);
     } finally {
       setRulesLoading(false);
     }
-  }, [isAdmin, token, ruleFilter]);
+  }, [isAdmin, ruleFilter]);
 
   const loadZones = useCallback(async () => {
     if (!isAdmin) return;
     setZonesLoading(true);
     try {
-      const data = await adminApi.listZones(token);
+      const data = await adminApi.listZones();
       setZones(data.zones || []);
     } catch (err) {
       setError(err.message);
     } finally {
       setZonesLoading(false);
     }
-  }, [isAdmin, token]);
+  }, [isAdmin]);
 
   const loadReports = useCallback(async (page = 1) => {
     if (!isAdmin) return;
     setReportsLoading(true);
     try {
-      const data = await adminApi.listReports(token, page, 15, verdictFilter || undefined);
+      const data = await adminApi.listReports(page, 15, verdictFilter || undefined);
       setReports(data.reports || []);
       setReportsTotal(data.total || 0);
       setReportsPage(data.page || 1);
@@ -155,20 +168,20 @@ export default function AdminPanelPage() {
     } finally {
       setReportsLoading(false);
     }
-  }, [isAdmin, token, verdictFilter]);
+  }, [isAdmin, verdictFilter]);
 
   const loadUsers = useCallback(async () => {
     if (!isAdmin) return;
     setUsersLoading(true);
     try {
-      const data = await adminApi.listUsers(token);
+      const data = await adminApi.listUsers();
       setUsers(data.users || []);
     } catch (err) {
       setError(err.message);
     } finally {
       setUsersLoading(false);
     }
-  }, [isAdmin, token]);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -186,7 +199,13 @@ export default function AdminPanelPage() {
     setError(null);
     setExtracting(true);
     try {
-      const data = await adminApi.extractRule(bylawText, saveAsDraft, token);
+      const extractionRequest = { bylawText, saveAsDraft };
+      if (saveAsDraft) {
+        extractionRequest.sourceUrl = extractSourceUrl;
+        extractionRequest.sourceReference = extractSourceReference;
+        extractionRequest.effectiveDate = extractEffectiveDate;
+      }
+      const data = await adminApi.extractRule(extractionRequest);
       setExtractedPreview(data.extracted);
       if (saveAsDraft && data.savedRule) {
         flashNotice(`Draft rule "${data.savedRule.zoneCode}" saved for review.`);
@@ -207,8 +226,14 @@ export default function AdminPanelPage() {
       const payload = {
         zoneCode: newRule.zoneCode.trim(),
         zoneName: newRule.zoneName.trim(),
+        region: newRule.region.trim(),
+        applicability: newRule.applicability.trim(),
+        industryCategory: newRule.industryCategory.trim(),
         far: parseFloat(newRule.far),
-        groundCoveragePct: parseFloat(newRule.groundCoveragePct),
+        farBasis: newRule.farBasis.trim(),
+        groundCoveragePct: newRule.groundCoveragePct.trim()
+          ? parseFloat(newRule.groundCoveragePct)
+          : null,
         maxHeightM: parseFloat(newRule.maxHeightM),
         minRoadWidthM: parseFloat(newRule.minRoadWidthM),
         setbacks: {
@@ -219,9 +244,11 @@ export default function AdminPanelPage() {
         permittedUses: newRule.permittedUses.split(',').map((s) => s.trim()).filter(Boolean),
         conditionalUses: newRule.conditionalUses.split(',').map((s) => s.trim()).filter(Boolean),
         source: newRule.source.trim(),
-        status: newRule.status,
+        sourceUrl: newRule.sourceUrl.trim(),
+        sourceReference: newRule.sourceReference.trim(),
+        effectiveDate: newRule.effectiveDate,
       };
-      await adminApi.createRule(payload, token);
+      await adminApi.createRule(payload);
       flashNotice(`Rule "${payload.zoneCode}" created.`);
       setShowNewRuleForm(false);
       loadRules();
@@ -233,7 +260,7 @@ export default function AdminPanelPage() {
   const handleApproveRule = async (id) => {
     setError(null);
     try {
-      const updated = await adminApi.approveRule(id, token);
+      const updated = await adminApi.approveRule(id);
       flashNotice(`Rule "${updated.zoneCode}" approved and set to active.`);
       loadRules();
     } catch (err) {
@@ -244,7 +271,7 @@ export default function AdminPanelPage() {
   const handleRuleStatus = async (id, status) => {
     setError(null);
     try {
-      const updated = await adminApi.updateRule(id, { status }, token);
+      const updated = await adminApi.updateRule(id, { status });
       flashNotice(`Rule "${updated.zoneCode}" marked as ${status}.`);
       loadRules();
     } catch (err) {
@@ -256,7 +283,7 @@ export default function AdminPanelPage() {
     if (!confirm(`Delete rule "${zoneCode}"?`)) return;
     setError(null);
     try {
-      await adminApi.deleteRule(id, token);
+      await adminApi.deleteRule(id);
       flashNotice(`Rule "${zoneCode}" deleted.`);
       loadRules();
     } catch (err) {
@@ -276,9 +303,12 @@ export default function AdminPanelPage() {
           code: newZone.code.trim(),
           name: newZone.name.trim(),
           region: newZone.region.trim(),
+          source: newZone.source.trim(),
+          sourceUrl: newZone.sourceUrl.trim(),
+          sourceReference: newZone.sourceReference.trim(),
+          effectiveDate: newZone.effectiveDate,
           geometry: { type: 'Polygon', coordinates },
-        },
-        token
+        }
       );
       flashNotice(`Zone "${newZone.code}" created.`);
       setShowNewZoneForm(false);
@@ -292,8 +322,19 @@ export default function AdminPanelPage() {
     if (!confirm(`Delete zone "${code}"?`)) return;
     setError(null);
     try {
-      await adminApi.deleteZone(id, token);
+      await adminApi.deleteZone(id);
       flashNotice(`Zone "${code}" deleted.`);
+      loadZones();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleApproveZone = async (id, code) => {
+    setError(null);
+    try {
+      await adminApi.approveZone(id);
+      flashNotice(`Zone "${code}" approved for automatic lookup.`);
       loadZones();
     } catch (err) {
       setError(err.message);
@@ -306,7 +347,7 @@ export default function AdminPanelPage() {
     if (!confirm('Delete this user report permanently?')) return;
     setError(null);
     try {
-      await reportsApi.deleteById(id, token);
+      await reportsApi.deleteById(id);
       flashNotice('Report deleted.');
       loadReports(reportsPage);
     } catch (err) {
@@ -321,7 +362,7 @@ export default function AdminPanelPage() {
     if (!confirm(`Change ${targetUser.email} role to "${nextRole}"?`)) return;
     setError(null);
     try {
-      await adminApi.updateUserRole(targetUser._id, nextRole, token);
+      await adminApi.updateUserRole(targetUser._id, nextRole);
       flashNotice(`Updated ${targetUser.email} to ${nextRole}.`);
       loadUsers();
     } catch (err) {
@@ -339,7 +380,7 @@ export default function AdminPanelPage() {
     );
   }
 
-  if (!token) {
+  if (!isAuthenticated) {
     return (
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-8 text-center flex flex-col items-center gap-4">
@@ -508,6 +549,28 @@ export default function AdminPanelPage() {
               placeholder="Paste municipal bylaw excerpt (e.g., TNCDBR Rule 36 text with FSI, setbacks, height, road width, and permitted uses)..."
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="url"
+                placeholder="Official source URL (required to save draft)"
+                value={extractSourceUrl}
+                onChange={(e) => setExtractSourceUrl(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs"
+              />
+              <input
+                placeholder="Exact clause / page citation"
+                value={extractSourceReference}
+                onChange={(e) => setExtractSourceReference(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs"
+              />
+              <input
+                type="date"
+                aria-label="Rule effective date"
+                value={extractEffectiveDate}
+                onChange={(e) => setExtractEffectiveDate(e.target.value)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs"
+              />
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 disabled={extracting || bylawText.trim().length < 20}
@@ -579,9 +642,53 @@ export default function AdminPanelPage() {
               />
               <input
                 required
+                placeholder="Region"
+                value={newRule.region}
+                onChange={(e) => setNewRule({ ...newRule, region: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                placeholder="Applicability / use scope"
+                value={newRule.applicability}
+                onChange={(e) => setNewRule({ ...newRule, applicability: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                placeholder="Industry category"
+                value={newRule.industryCategory}
+                onChange={(e) => setNewRule({ ...newRule, industryCategory: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
                 placeholder="Source Citation (e.g. TNCDBR 2019 Rule 36)"
                 value={newRule.source}
                 onChange={(e) => setNewRule({ ...newRule, source: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                type="url"
+                placeholder="Official source URL"
+                value={newRule.sourceUrl}
+                onChange={(e) => setNewRule({ ...newRule, sourceUrl: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                placeholder="Exact citation covering these fields"
+                value={newRule.sourceReference}
+                onChange={(e) => setNewRule({ ...newRule, sourceReference: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                type="date"
+                aria-label="Rule effective date"
+                value={newRule.effectiveDate}
+                onChange={(e) => setNewRule({ ...newRule, effectiveDate: e.target.value })}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
               />
               <input
@@ -591,6 +698,13 @@ export default function AdminPanelPage() {
                 placeholder="FAR / FSI"
                 value={newRule.far}
                 onChange={(e) => setNewRule({ ...newRule, far: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
+                required
+                placeholder="FSI basis (e.g. normally permissible)"
+                value={newRule.farBasis}
+                onChange={(e) => setNewRule({ ...newRule, farBasis: e.target.value })}
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
               />
               <input
@@ -639,20 +753,25 @@ export default function AdminPanelPage() {
                 className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
               />
               <input
+                type="number"
+                min="1"
+                max="100"
+                step="0.1"
+                placeholder="Coverage % (blank if none)"
+                value={newRule.groundCoveragePct}
+                onChange={(e) => setNewRule({ ...newRule, groundCoveragePct: e.target.value })}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+              />
+              <input
                 required
                 placeholder="Permitted uses (comma-separated)"
                 value={newRule.permittedUses}
                 onChange={(e) => setNewRule({ ...newRule, permittedUses: e.target.value })}
                 className="sm:col-span-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
               />
-              <select
-                value={newRule.status}
-                onChange={(e) => setNewRule({ ...newRule, status: e.target.value })}
-                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
-              >
-                <option value="draft">Draft</option>
-                <option value="active">Active</option>
-              </select>
+              <p className="sm:col-span-3 text-[11px] text-amber-700 dark:text-amber-400">
+                New rules are drafts. They become active only after source metadata is reviewed and approved.
+              </p>
               <div className="sm:col-span-3 flex justify-end gap-2">
                 <button
                   type="button"
@@ -788,7 +907,40 @@ export default function AdminPanelPage() {
                   onChange={(e) => setNewZone({ ...newZone, region: e.target.value })}
                   className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
                 />
+                <input
+                  required
+                  placeholder="Source title"
+                  value={newZone.source}
+                  onChange={(e) => setNewZone({ ...newZone, source: e.target.value })}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+                />
+                <input
+                  required
+                  type="url"
+                  placeholder="Official zoning-map URL"
+                  value={newZone.sourceUrl}
+                  onChange={(e) => setNewZone({ ...newZone, sourceUrl: e.target.value })}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+                />
+                <input
+                  required
+                  placeholder="Map sheet / page / resolution citation"
+                  value={newZone.sourceReference}
+                  onChange={(e) => setNewZone({ ...newZone, sourceReference: e.target.value })}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+                />
+                <input
+                  required
+                  type="date"
+                  aria-label="Map effective date"
+                  value={newZone.effectiveDate}
+                  onChange={(e) => setNewZone({ ...newZone, effectiveDate: e.target.value })}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2"
+                />
               </div>
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                New polygons are drafts. Only approve a geometry digitized from the cited official plan.
+              </p>
               <textarea
                 rows={3}
                 required
@@ -836,6 +988,14 @@ export default function AdminPanelPage() {
                       <td className="py-3 px-4 text-slate-500">{z.region}</td>
                       <td className="py-3 px-4 font-mono">{z.geometry?.coordinates?.[0]?.length || 0}</td>
                       <td className="py-3 px-4 text-right">
+                        {z.status === 'draft' && (
+                          <button
+                            onClick={() => handleApproveZone(z._id, z.code)}
+                            className="mr-2 px-2 py-1 rounded bg-emerald-600 text-white"
+                          >
+                            Approve sourced map
+                          </button>
+                        )}
                         <button
                           onClick={() => handleDeleteZone(z._id, z.code)}
                           className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
@@ -915,7 +1075,7 @@ export default function AdminPanelPage() {
                         <td className="py-3 px-4 text-right">
                           <div className="inline-flex items-center gap-1.5">
                             <button
-                              onClick={() => reportsApi.downloadPdf(rep._id, token)}
+                              onClick={() => reportsApi.downloadPdf(rep._id)}
                               title="Download PDF"
                               className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40"
                             >

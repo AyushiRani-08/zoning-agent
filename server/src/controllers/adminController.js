@@ -8,37 +8,74 @@ const { extractRuleFromBylawText } = require('../services/agent/ruleExtractor');
 
 // ── Zod Schemas ──────────────────────────────────────────────────────────────
 
-const createRuleSchema = z.object({
+const ruleFieldsSchema = z.object({
+  ruleVersion: z.string().min(1).trim().optional(),
   zoneCode: z.string().min(1).trim(),
   zoneName: z.string().min(1).trim(),
-  industryCategory: z.string().optional().default('Green & Orange industries'),
+  region: z.string().min(1).trim(),
+  applicability: z.string().min(1).trim(),
+  industryCategory: z.string().min(1).trim(),
   permittedUses: z.array(z.string().trim().min(1)).min(1),
   conditionalUses: z.array(z.string().trim().min(1)).optional().default([]),
   far: z.number().positive(),
-  minRoadWidthM: z.number().positive().optional().default(7.0),
-  maxHeightM: z.number().positive().optional().default(18.3),
-  groundCoveragePct: z.number().min(1).max(100).optional().default(60),
+  farBasis: z.string().min(1).trim(),
+  minRoadWidthM: z.number().positive(),
+  maxHeightM: z.number().positive(),
+  groundCoveragePct: z.union([z.number().min(1).max(100), z.null()]).optional().default(null),
   setbacks: z.object({
     front: z.number().nonnegative(),
     side: z.number().nonnegative(),
     rear: z.number().nonnegative(),
   }),
+  conditions: z.array(z.object({
+    label: z.string().min(1),
+    minRoadWidthM: z.number().nonnegative().optional(),
+    maxRoadWidthM: z.number().positive().optional(),
+    minPlotAreaSqM: z.number().nonnegative().optional(),
+    maxPlotAreaSqM: z.number().positive().optional(),
+    far: z.number().positive().optional(),
+    groundCoveragePct: z.number().min(1).max(100).nullable().optional(),
+    maxHeightM: z.number().positive().optional(),
+    setbacks: z.object({
+      front: z.number().nonnegative().optional(),
+      side: z.number().nonnegative().optional(),
+      rear: z.number().nonnegative().optional(),
+    }).optional(),
+  })).optional().default([]),
   source: z.string().min(1).trim(),
-  status: z.enum(['draft', 'active', 'archived']).optional().default('draft'),
-  effectiveDate: z.string().optional(),
+  sourceUrl: z.string().url(),
+  sourceReference: z.string().min(1).trim(),
+  effectiveDate: z.string().min(1),
 });
 
-const updateRuleSchema = createRuleSchema.partial();
+const createRuleSchema = ruleFieldsSchema.omit({ ruleVersion: true });
+const updateRuleSchema = ruleFieldsSchema.partial().extend({
+  status: z.enum(['draft', 'archived']).optional(),
+});
 
 const extractRuleSchema = z.object({
   bylawText: z.string().min(20, 'Bylaw text must be at least 20 characters'),
   saveAsDraft: z.boolean().optional().default(false),
+  sourceUrl: z.string().url().optional(),
+  sourceReference: z.string().min(1).optional(),
+  effectiveDate: z.string().min(1).optional(),
+}).superRefine((data, ctx) => {
+  if (data.saveAsDraft && (!data.sourceUrl || !data.sourceReference || !data.effectiveDate)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'A source URL, exact citation, and effective date are required to save an extracted draft.',
+    });
+  }
 });
 
 const createZoneSchema = z.object({
   code: z.string().min(1).trim(),
   name: z.string().min(1).trim(),
   region: z.string().min(1).trim().optional().default('Tamil Nadu'),
+  source: z.string().min(1).trim(),
+  sourceUrl: z.string().url(),
+  sourceReference: z.string().min(1).trim(),
+  effectiveDate: z.string().min(1),
   geometry: z.object({
     type: z.literal('Polygon'),
     coordinates: z.array(z.array(z.array(z.number()).length(2)).min(4)).min(1),
@@ -122,14 +159,34 @@ exports.listRules = async (req, res, next) => {
 exports.createRule = async (req, res, next) => {
   try {
     const data = createRuleSchema.parse(req.body);
-    const existing = await Rule.findOne({ zoneCode: data.zoneCode });
+    const effectiveDate = new Date(data.effectiveDate);
+    const ruleVersion = `${data.zoneCode}-${effectiveDate.toISOString().slice(0, 10)}`;
+    const existing = await Rule.findOne({ ruleVersion });
     if (existing) {
-      return next(new AppError('DUPLICATE_ZONE_CODE', `A rule for zoneCode "${data.zoneCode}" already exists`, 409));
+      return next(new AppError('DUPLICATE_RULE_VERSION', `Rule version "${ruleVersion}" already exists`, 409));
     }
-
     const rule = await Rule.create({
       ...data,
-      ...(data.effectiveDate ? { effectiveDate: new Date(data.effectiveDate) } : {}),
+      ruleVersion,
+      effectiveDate,
+      status: 'draft',
+      sourceDocuments: [{
+        key: 'primary',
+        title: data.source,
+        url: data.sourceUrl,
+        reference: data.sourceReference,
+        effectiveDate,
+      }],
+      fieldSources: Object.fromEntries([
+        'permittedUses',
+        'far',
+        'minRoadWidthM',
+        'maxHeightM',
+        'groundCoveragePct',
+        'setbacks.front',
+        'setbacks.side',
+        'setbacks.rear',
+      ].map((field) => [field, 'primary'])),
     });
     res.status(201).json(rule);
   } catch (err) {
@@ -144,13 +201,14 @@ exports.createRule = async (req, res, next) => {
 exports.updateRule = async (req, res, next) => {
   try {
     const data = updateRuleSchema.parse(req.body);
+    const updateData = { ...data };
+    if (data.effectiveDate) updateData.effectiveDate = new Date(data.effectiveDate);
+    delete updateData.sourceUrl;
+    delete updateData.sourceReference;
     const rule = await Rule.findByIdAndUpdate(
       req.params.id,
-      {
-        ...data,
-        ...(data.effectiveDate ? { effectiveDate: new Date(data.effectiveDate) } : {}),
-      },
-      { new: true, runValidators: true }
+      updateData,
+      { returnDocument: 'after', runValidators: true }
     );
     if (!rule) return next(new AppError('NOT_FOUND', 'Rule not found', 404));
     res.json(rule);
@@ -165,12 +223,26 @@ exports.updateRule = async (req, res, next) => {
 
 exports.approveRule = async (req, res, next) => {
   try {
-    const rule = await Rule.findByIdAndUpdate(
-      req.params.id,
-      { status: 'active' },
-      { new: true }
-    );
+    const rule = await Rule.findById(req.params.id);
     if (!rule) return next(new AppError('NOT_FOUND', 'Rule not found', 404));
+    const fieldSources = rule.fieldSources instanceof Map
+      ? Object.fromEntries(rule.fieldSources)
+      : rule.fieldSources || {};
+    const requiredSources = [
+      'permittedUses', 'far', 'minRoadWidthM', 'maxHeightM', 'groundCoveragePct',
+      'setbacks.front', 'setbacks.side', 'setbacks.rear',
+    ];
+    const sourceKeys = new Set((rule.sourceDocuments || []).map((source) => source.key));
+    if (!rule.effectiveDate || requiredSources.some((field) => !sourceKeys.has(fieldSources[field]))) {
+      return next(new AppError('INCOMPLETE_PROVENANCE', 'Rule cannot be activated without a source and effective date for every reported parameter', 400));
+    }
+
+    await Rule.updateMany(
+      { zoneCode: rule.zoneCode, status: 'active', effectiveDate: { $lt: rule.effectiveDate }, effectiveUntil: null },
+      { effectiveUntil: rule.effectiveDate }
+    );
+    rule.status = 'active';
+    await rule.save();
     res.json(rule);
   } catch (err) {
     next(err);
@@ -189,25 +261,32 @@ exports.deleteRule = async (req, res, next) => {
 
 exports.extractRule = async (req, res, next) => {
   try {
-    const { bylawText, saveAsDraft } = extractRuleSchema.parse(req.body);
+    const { bylawText, saveAsDraft, sourceUrl, sourceReference, effectiveDate } =
+      extractRuleSchema.parse(req.body);
     const extracted = await extractRuleFromBylawText(bylawText);
 
     let savedRule = null;
     if (saveAsDraft) {
-      const existing = await Rule.findOne({ zoneCode: extracted.zoneCode });
+      const ruleVersion = `${extracted.zoneCode}-${new Date(effectiveDate).toISOString().slice(0, 10)}`;
+      const existing = await Rule.findOne({ ruleVersion });
       if (existing) {
         return next(
           new AppError(
-            'DUPLICATE_ZONE_CODE',
-            `Extracted zoneCode "${extracted.zoneCode}" already exists. Edit the existing rule or save with a new zoneCode.`,
+            'DUPLICATE_RULE_VERSION',
+            `Extracted rule version "${ruleVersion}" already exists.`,
             409
           )
         );
       }
       savedRule = await Rule.create({
+        ruleVersion,
         zoneCode: extracted.zoneCode,
         zoneName: extracted.zoneName,
+        region: 'Unverified',
+        applicability: 'Extracted draft; applicability must be verified',
+        industryCategory: 'Unverified',
         far: extracted.far,
+        farBasis: 'Extracted value; verify against the cited source',
         groundCoveragePct: extracted.groundCoveragePct,
         maxHeightM: extracted.maxHeightM,
         minRoadWidthM: extracted.minRoadWidthM,
@@ -215,6 +294,24 @@ exports.extractRule = async (req, res, next) => {
         permittedUses: extracted.permittedUses,
         conditionalUses: extracted.conditionalUses || [],
         source: extracted.source,
+        sourceDocuments: [{
+          key: 'primary',
+          title: extracted.source,
+          url: sourceUrl,
+          reference: sourceReference,
+          effectiveDate: new Date(effectiveDate),
+        }],
+        fieldSources: Object.fromEntries([
+          'permittedUses',
+          'far',
+          'minRoadWidthM',
+          'maxHeightM',
+          'groundCoveragePct',
+          'setbacks.front',
+          'setbacks.side',
+          'setbacks.rear',
+        ].map((field) => [field, 'primary'])),
+        effectiveDate: new Date(effectiveDate),
         status: 'draft',
       });
     }
@@ -243,13 +340,33 @@ exports.listZones = async (req, res, next) => {
 exports.createZone = async (req, res, next) => {
   try {
     const data = createZoneSchema.parse(req.body);
-    const zone = await Zone.create(data);
+    const zone = await Zone.create({
+      ...data,
+      effectiveDate: new Date(data.effectiveDate),
+      status: 'draft',
+    });
     res.status(201).json(zone);
   } catch (err) {
     if (err instanceof z.ZodError) {
       const details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
       return next(new AppError('INVALID_REQUEST', 'Invalid zone payload', 400, details));
     }
+    next(err);
+  }
+};
+
+exports.approveZone = async (req, res, next) => {
+  try {
+    const zone = await Zone.findById(req.params.id);
+    if (!zone) return next(new AppError('NOT_FOUND', 'Zone not found', 404));
+    await Zone.updateMany(
+      { code: zone.code, status: 'active', effectiveDate: { $lt: zone.effectiveDate }, effectiveUntil: null },
+      { effectiveUntil: zone.effectiveDate }
+    );
+    zone.status = 'active';
+    await zone.save();
+    res.json(zone);
+  } catch (err) {
     next(err);
   }
 };

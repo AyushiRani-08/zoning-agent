@@ -1,4 +1,5 @@
 const { getGeminiClient, DEFAULT_MODEL } = require('./geminiClient');
+const { checkExplanationNumbers } = require('./numberGuard');
 
 /**
  * Fallback deterministic generator when LLM is unavailable.
@@ -77,9 +78,11 @@ Assessment Data:
 - Setback Method: ${studyResult.method || 'Per-edge statutory offsets'}
 - Edge Breakdown: ${JSON.stringify(studyResult.edgeBreakdown || [])}
 - Technical Findings: ${JSON.stringify(studyResult.reasons || [])}
+- Rule sources: ${JSON.stringify((studyResult.ruleSources || []).map(({ title, reference, effectiveDate }) => ({ title, reference, effectiveDate })))}
+- Derivation trace: ${JSON.stringify(studyResult.derivation || [])}
 
 Rules:
-1. Do NOT recalculate numbers. Accept the spatial engine numbers as verified ground truth.
+1. Do NOT recalculate numbers. Only repeat numeric values present in the assessment or cited rule source.
 2. Formulate clear, professional, actionable counsel for an architect or real estate developer.
 3. Respond ONLY with a valid JSON object matching this schema:
 {
@@ -99,13 +102,22 @@ Rules:
     });
 
     const parsed = JSON.parse(res.text);
-    return {
+    const explanation = {
       executiveSummary: parsed.executiveSummary || '',
       spatialAnalysis: parsed.spatialAnalysis || '',
       primaryBottleneck: parsed.primaryBottleneck || '',
       actionableAdvice: Array.isArray(parsed.actionableAdvice) ? parsed.actionableAdvice : [],
       source: 'gemini-3.8-flash',
     };
+    const numberCheck = checkExplanationNumbers(explanation, studyResult);
+    if (!numberCheck.passed) {
+      console.warn('[LLM Explainer] Unsupported numeric literals found; using deterministic explanation.');
+      return {
+        ...generateFallbackExplanation(studyResult),
+        numberCheck: { passed: false, unsupported: numberCheck.unsupported },
+      };
+    }
+    return { ...explanation, numberCheck };
   } catch (err) {
     console.warn('[LLM Explainer] Gemini inference failed, using fallback:', err.message);
     return generateFallbackExplanation(studyResult);

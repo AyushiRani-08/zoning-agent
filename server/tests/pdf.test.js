@@ -22,37 +22,47 @@ test.after(async () => {
   await mongoose.disconnect();
 });
 
-const post = (path, body, token) => fetch(`${base}${path}`, {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  },
-  body: JSON.stringify(body),
+let sessionCookie = null;
+const post = async (path, body) => {
+  const res = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(sessionCookie ? { Cookie: sessionCookie } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const setCookie = res.headers.get('set-cookie');
+  if (setCookie) sessionCookie = setCookie.includes('Max-Age=0') ? null : setCookie.split(';')[0];
+  return res;
+};
+
+const get = (path) => fetch(`${base}${path}`, {
+  headers: { ...(sessionCookie ? { Cookie: sessionCookie } : {}) },
 });
 
-const get = (path, token) => fetch(`${base}${path}`, {
-  headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-});
-
-let token, reportId;
+let reportId;
 const testEmail = `pdfuser_${Date.now()}@example.com`;
 
 test('Setup: register user and create a report', async () => {
   const regRes = await post('/api/auth/register', { name: 'PDF Tester', email: testEmail, password: 'password123' });
   const regBody = await regRes.json();
   assert.strictEqual(regRes.status, 201);
-  token = regBody.token;
+  assert.strictEqual(regBody.token, undefined);
+  sessionCookie = regRes.headers.get('set-cookie').split(';')[0];
 
   // Run feasibility to generate and persist a report
   const feasRes = await post('/api/feasibility', {
-    intendedUse: 'warehouse',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 0,
+    roadWidthM: 7,
+    overrideRegion: 'Tamil Nadu',
+    overrideZoneCode: 'IND-1',
     plot: {
       type: 'Polygon',
       coordinates: [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]],
     },
-  }, token);
+  });
 
   const feasBody = await feasRes.json();
   assert.strictEqual(feasRes.status, 200);
@@ -61,18 +71,21 @@ test('Setup: register user and create a report', async () => {
 });
 
 test('GET /api/reports/:id/pdf — returns 401 without auth token', async () => {
+  const cookie = sessionCookie;
+  sessionCookie = null;
   const res = await get(`/api/reports/${reportId}/pdf`);
+  sessionCookie = cookie;
   assert.strictEqual(res.status, 401);
 });
 
 test('GET /api/reports/:id/pdf — returns 404 for invalid report id', async () => {
   const fakeId = '660000000000000000000099';
-  const res = await get(`/api/reports/${fakeId}/pdf`, token);
+  const res = await get(`/api/reports/${fakeId}/pdf`);
   assert.strictEqual(res.status, 404);
 });
 
 test('GET /api/reports/:id/pdf — returns valid PDF stream for authenticated owner', async () => {
-  const res = await get(`/api/reports/${reportId}/pdf`, token);
+  const res = await get(`/api/reports/${reportId}/pdf`);
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.headers.get('content-type'), 'application/pdf');
   assert.ok(res.headers.get('content-disposition').includes(`feasibility-report-${reportId}.pdf`));
@@ -85,8 +98,11 @@ test('GET /api/reports/:id/pdf — returns valid PDF stream for authenticated ow
 
 test('POST /api/feasibility/pdf — streams PDF directly for on-the-fly study', async () => {
   const res = await post('/api/feasibility/pdf', {
-    intendedUse: 'warehouse',
+    intendedUse: 'agricultural_warehouse_non_refrigerated',
     frontEdgeIndex: 0,
+    roadWidthM: 7,
+    overrideRegion: 'Tamil Nadu',
+    overrideZoneCode: 'IND-1',
     plot: {
       type: 'Polygon',
       coordinates: [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]],

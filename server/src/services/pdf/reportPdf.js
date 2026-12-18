@@ -43,6 +43,14 @@ function getVerdictStyle(verdict) {
 /**
  * Draws an auto-scaled vector schematic of the plot and buildable footprint.
  */
+function formatTraceSource(source) {
+  const sources = Array.isArray(source) ? source : [source];
+  return sources
+    .filter(Boolean)
+    .map((item) => (typeof item === 'string' ? item : `${item.title}: ${item.reference}`))
+    .join('; ');
+}
+
 function drawSitePlan(doc, boxX, boxY, boxW, boxH, plot, buildableFootprint, frontEdgeIndex) {
   // Draw background frame
   doc.save();
@@ -201,16 +209,18 @@ function generateFeasibilityPdf(report, user, outputStream) {
 
     // Left Box: Metadata Details
     doc.save();
-    doc.roundedRect(startX, y, colWidth, 125, 5).fillAndStroke('#f8fafc', '#e2e8f0');
+    doc.roundedRect(startX, y, colWidth, 165, 5).fillAndStroke('#f8fafc', '#e2e8f0');
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#1e293b')
        .text('ASSESSMENT PARAMETERS', startX + 10, y + 8);
 
     const details = [
       ['Intended Use:', (report.intendedUse || 'N/A').toUpperCase()],
-      ['Zone Assigned:', `${report.zoneCode || 'IND-1'} (${report.zoneName || 'Industrial Belt'})`],
+      ['Zone Assigned:', `${report.zoneCode || 'N/A'} (${report.zoneName || 'Unmapped'})`],
       ['Frontage Edge:', report.frontEdgeIndex !== null && report.frontEdgeIndex !== undefined ? `Edge #${report.frontEdgeIndex}` : 'Uniform (Fallback)'],
       ['Applicant / User:', user && user.name ? `${user.name} (${user.email})` : 'Registered Client'],
-      ['Bylaw Source:', report.rulesSource || 'TNCDBR 2019 (Rule 36)'],
+      ['Bylaw Source:', report.rulesSource || 'No sourced active rule'],
+      ['Rule Effective:', report.rulesEffectiveDate ? new Date(report.rulesEffectiveDate).toISOString().slice(0, 10) : 'N/A'],
+      ['Assessment Type:', report.indicative ? 'Indicative — user selected rule' : 'Mapped sourced zone'],
     ];
 
     let rowY = y + 25;
@@ -222,9 +232,9 @@ function generateFeasibilityPdf(report, user, outputStream) {
     doc.restore();
 
     // Right Box: Vector Site Plan Schematic
-    drawSitePlan(doc, startX + colWidth + 12, y, colWidth, 125, report.plot, report.buildableFootprint, report.frontEdgeIndex);
+    drawSitePlan(doc, startX + colWidth + 12, y, colWidth, 165, report.plot, report.buildableFootprint, report.frontEdgeIndex);
 
-    y += 135;
+    y += 175;
 
     // --- 4. QUANTITATIVE METRICS TABLE ---
     doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text('DEVELOPMENT CONTROL ENVELOPE', startX, y);
@@ -249,10 +259,11 @@ function generateFeasibilityPdf(report, user, outputStream) {
 
     const metrics = [
       ['Total Site / Plot Area', 'Survey Area', plotArea],
-      ['Ground Coverage Cap', 'Max 75% under Rule 36', maxFootprint],
-      ['Clear Buildable Footprint', 'Post-Setbacks Boundary', buildableFootprint],
-      ['Max Gross Floor Area (FSI/FAR)', 'FAR 1.50 Multiplier', maxFloorArea],
-      ['Estimated Achievable Structure', 'FAR / Buildable Footprint', floors],
+      ['Buildable Footprint Limit', Number.isFinite(report.groundCoveragePct) ? `Setbacks and ${report.groundCoveragePct}% coverage cap` : 'Setbacks; no coverage cap in sourced rule', maxFootprint],
+      ['Clear Buildable Footprint', 'Post-Setbacks Boundary', buildableFootprint.replace(' coverage)', ' of plot)')],
+      ['Floor Area at Normally Permissible FSI', `FSI ${report.appliedFar ?? 'N/A'}${report.farBasis ? ` (${report.farBasis})` : ''}`, maxFloorArea],
+      ['Maximum Building Height', 'Applicable Rule 36 height entry', Number.isFinite(report.maxHeightM) ? `${report.maxHeightM} m` : 'N/A'],
+      ['Estimated Floors at Full FSI', 'Derived estimate; verify against full design controls', floors],
     ];
 
     metrics.forEach(([label, rule, val], idx) => {
@@ -267,6 +278,65 @@ function generateFeasibilityPdf(report, user, outputStream) {
     });
 
     y += 12;
+
+    const sourceDocuments = [...(report.ruleSources || [])];
+    if (report.zoneSource) {
+      sourceDocuments.unshift({
+        title: report.zoneSource,
+        url: report.zoneSourceUrl,
+        reference: 'Zone boundary source',
+        effectiveDate: report.zoneEffectiveDate,
+      });
+    }
+    if (sourceDocuments.length) {
+      if (y > doc.page.height - doc.page.margins.bottom - 90) {
+        doc.addPage();
+        y = doc.page.margins.top;
+      }
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('RULE AND ZONE SOURCE DOCUMENTS', startX, y);
+      y += 14;
+      for (const source of sourceDocuments) {
+        const effectiveDate = source.effectiveDate
+          ? new Date(source.effectiveDate).toISOString().slice(0, 10)
+          : 'date unavailable';
+        const line = `${source.title} — ${source.reference} (effective ${effectiveDate})`;
+        if (y > doc.page.height - doc.page.margins.bottom - 30) {
+          doc.addPage();
+          y = doc.page.margins.top;
+        }
+        doc.font('Helvetica').fontSize(7).fillColor('#334155').text(line, startX, y, { width: pageWidth });
+        y += 11;
+        if (source.url) {
+          doc.font('Helvetica').fontSize(6.5).fillColor('#2563eb')
+            .text(source.url, startX, y, { width: pageWidth, link: source.url });
+          y += 10;
+        }
+      }
+      y += 8;
+    }
+
+    if (Array.isArray(report.derivation) && report.derivation.length) {
+      if (y > doc.page.height - doc.page.margins.bottom - 90) {
+        doc.addPage();
+        y = doc.page.margins.top;
+      }
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#0f172a').text('DERIVATION TRACE', startX, y);
+      y += 14;
+      for (const step of report.derivation) {
+        if (y > doc.page.height - doc.page.margins.bottom - 35) {
+          doc.addPage();
+          y = doc.page.margins.top;
+        }
+        const value = Number.isFinite(step.value) ? `${step.value}${step.unit ? ` ${step.unit}` : ''}` : 'N/A';
+        doc.font('Helvetica-Bold').fontSize(7).fillColor('#334155')
+          .text(`${step.output}: ${value}`, startX, y, { width: pageWidth });
+        y += 9;
+        doc.font('Helvetica').fontSize(6.5).fillColor('#475569')
+          .text(`${step.formula || ''}${step.source ? ` | Source: ${formatTraceSource(step.source)}` : ''}`, startX, y, { width: pageWidth });
+        y += 10;
+      }
+      y += 8;
+    }
 
     // --- 5. PER-EDGE SETBACK BREAKDOWN (IF AVAILABLE) ---
     if (Array.isArray(report.edgeBreakdown) && report.edgeBreakdown.length > 0) {

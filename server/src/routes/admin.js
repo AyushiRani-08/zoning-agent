@@ -10,6 +10,7 @@ const {
   extractRule,
   listZones,
   createZone,
+  approveZone,
   deleteZone,
   listAllReports,
   listUsers,
@@ -35,6 +36,7 @@ router.delete('/rules/:id', deleteRule);
 // Zones (GIS polygons)
 router.get('/zones', listZones);
 router.post('/zones', createZone);
+router.post('/zones/:id/approve', approveZone);
 router.delete('/zones/:id', deleteZone);
 
 // Reports across all users

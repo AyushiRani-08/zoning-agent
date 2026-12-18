@@ -1,13 +1,29 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { AppError } = require('../utils/errors');
+const { getJwtSecret, getJwtMaxAgeMs } = require('../config/security');
+const { COOKIE_NAME } = require('../middleware/auth');
+
+function cookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/api',
+    maxAge: getJwtMaxAgeMs(),
+  };
+}
 
 function signToken(user) {
   return jwt.sign(
     { sub: user._id.toString(), role: user.role },
-    process.env.JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
   );
+}
+
+function setSessionCookie(res, user) {
+  res.cookie(COOKIE_NAME, signToken(user), cookieOptions());
 }
 
 // POST /api/auth/register
@@ -21,10 +37,8 @@ exports.register = async (req, res, next) => {
     }
 
     const user = await User.create({ name, email, password });
-    const token = signToken(user);
-
+    setSessionCookie(res, user);
     res.status(201).json({
-      token,
       user: { id: user._id, name: user.name, email: user.email, role: user.role },
     });
   } catch (err) {
@@ -43,15 +57,23 @@ exports.login = async (req, res, next) => {
       return next(new AppError('INVALID_CREDENTIALS', 'Email or password is incorrect', 401));
     }
 
-    const token = signToken(user);
-
+    setSessionCookie(res, user);
     res.json({
-      token,
       user: { id: user._id, name: user.name, email: user.email, role: user.role },
     });
   } catch (err) {
     next(err);
   }
+};
+
+exports.logout = (req, res) => {
+  res.clearCookie(COOKIE_NAME, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/api',
+  });
+  res.status(204).send();
 };
 
 // GET /api/auth/me

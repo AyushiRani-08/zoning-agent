@@ -2,14 +2,35 @@ const { runStudy, validatePlot } = require('../services/feasibility/calculator')
 const { lookupZoneAndRules } = require('../services/zoning/lookup');
 const { checkEnvironmentalConstraints } = require('../services/zoning/environmental');
 const { geocodeAddress, lookupSurveyNumber } = require('../services/zoning/parcelLookup');
-const { getSupportedRegions } = require('../rules/panIndiaRules');
 const { generateFeasibilityPdf } = require('../services/pdf/reportPdf');
 const { explainFeasibilityStudy } = require('../services/agent/explainer');
 const Report = require('../models/Report');
+const Rule = require('../models/Rule');
 const mongoose = require('mongoose');
 
-exports.listRegions = (req, res) => {
-  res.json({ regions: getSupportedRegions() });
+exports.listRegions = async (req, res, next) => {
+  try {
+    const rules = await Rule.find({
+      status: 'active',
+      effectiveDate: { $lte: new Date() },
+      $or: [{ effectiveUntil: null }, { effectiveUntil: { $gt: new Date() } }],
+    }).select('region zoneCode zoneName far source').lean();
+    const regions = new Map();
+    for (const rule of rules) {
+      if (!regions.has(rule.region)) regions.set(rule.region, []);
+      regions.get(rule.region).push({
+        zoneCode: rule.zoneCode,
+        zoneName: rule.zoneName,
+        far: rule.far,
+        source: rule.source,
+      });
+    }
+    res.json({
+      regions: Array.from(regions, ([region, zones]) => ({ region, zones })),
+    });
+  } catch (err) {
+    next(err);
+  }
 };
 
 exports.geocode = async (req, res, next) => {
@@ -49,7 +70,7 @@ exports.runFeasibility = async (req, res, next) => {
     if (outsideCoverage || !rules) {
       return res.json({
         verdict: 'cannot_assess',
-        reasons: ['Plot location is outside mapped coverage. Select a State + Zone override for an indicative check.'],
+        reasons: ['No sourced active zoning polygon and rule were found. Verify the zone with the competent authority before selecting an indicative rule.'],
         zoneCode: null,
         plotAreaSqM: null,
         buildableFootprintSqM: 0,
@@ -59,6 +80,8 @@ exports.runFeasibility = async (req, res, next) => {
         method: 'spatial zone lookup ($geoIntersects)',
         rulesSource: null,
         outsideCoverage: true,
+        indicative: false,
+        coverageSource,
       });
     }
 
@@ -81,8 +104,17 @@ exports.runFeasibility = async (req, res, next) => {
       ...studyResult,
       zoneName: zone ? zone.name : undefined,
       region: zone ? zone.region : undefined,
+      zoneSource: zone ? zone.source : undefined,
+      zoneSourceUrl: zone ? zone.sourceUrl : undefined,
+      zoneEffectiveDate: zone ? zone.effectiveDate : undefined,
       indicative: Boolean(indicative),
       coverageSource,
+      rulesSource: studyResult.rulesSource,
+      rulesSourceUrl: studyResult.rulesSourceUrl,
+      rulesEffectiveDate: studyResult.rulesEffectiveDate,
+      ruleVersion: studyResult.ruleVersion,
+      ruleSources: studyResult.ruleSources,
+      derivation: studyResult.derivation,
       environmentalAlerts: envResult.alerts,
     };
 
@@ -98,7 +130,7 @@ exports.runFeasibility = async (req, res, next) => {
       result.explanation = aiExplanation;
     }
 
-    // Save report to DB if the user is authenticated (token is optional on this route)
+    // Save report to DB if the user is authenticated by the HttpOnly cookie.
     if (req.user && mongoose.connection.readyState === 1) {
       try {
         const saved = await Report.create({
@@ -110,15 +142,33 @@ exports.runFeasibility = async (req, res, next) => {
           reasons: studyResult.reasons,
           zoneCode: studyResult.zoneCode,
           zoneName: zone ? zone.name : undefined,
+          zoneSource: zone ? zone.source : undefined,
+          zoneSourceUrl: zone ? zone.sourceUrl : undefined,
+          zoneEffectiveDate: zone ? zone.effectiveDate : undefined,
           plotAreaSqM: studyResult.plotAreaSqM,
           buildableFootprintSqM: studyResult.buildableFootprintSqM,
           maxFootprintSqM: studyResult.maxFootprintSqM,
           maxFloorAreaSqM: studyResult.maxFloorAreaSqM,
           estimatedFloors: studyResult.estimatedFloors,
+          appliedFar: studyResult.appliedFar,
+          farBasis: studyResult.farBasis,
+          groundCoveragePct: studyResult.groundCoveragePct,
+          maxHeightM: studyResult.maxHeightM,
+          minRoadWidthM: studyResult.minRoadWidthM,
+          roadWidthM: studyResult.roadWidthM,
+          appliedCondition: studyResult.appliedCondition,
+          conditionMissing: studyResult.conditionMissing,
           method: studyResult.method,
           edgeBreakdown: studyResult.edgeBreakdown,
           buildableFootprint: studyResult.buildableFootprint,
           rulesSource: studyResult.rulesSource,
+          rulesSourceUrl: studyResult.rulesSourceUrl,
+          rulesEffectiveDate: studyResult.rulesEffectiveDate,
+          ruleVersion: studyResult.ruleVersion,
+          ruleSources: studyResult.ruleSources,
+          derivation: studyResult.derivation,
+          indicative: Boolean(indicative),
+          coverageSource,
           aiExplanation: aiExplanation || undefined,
         });
         result.reportId = saved._id;
@@ -137,10 +187,13 @@ exports.runFeasibility = async (req, res, next) => {
 // POST /api/feasibility/pdf — run feasibility study and stream PDF immediately
 exports.exportFeasibilityPdf = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
     validatePlot(plot);
 
-    const { zone, rules, outsideCoverage } = await lookupZoneAndRules(plot);
+    const { zone, rules, outsideCoverage, indicative, coverageSource } = await lookupZoneAndRules(plot, {
+      overrideRegion,
+      overrideZoneCode,
+    });
 
     if (outsideCoverage || !rules) {
       return res.status(400).json({
@@ -151,13 +204,22 @@ exports.exportFeasibilityPdf = async (req, res, next) => {
       });
     }
 
-    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex });
+    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM });
     const reportData = {
       ...studyResult,
       plot,
       intendedUse,
       frontEdgeIndex: frontEdgeIndex ?? null,
       zoneName: zone ? zone.name : undefined,
+      zoneSource: zone ? zone.source : undefined,
+      zoneSourceUrl: zone ? zone.sourceUrl : undefined,
+      zoneEffectiveDate: zone ? zone.effectiveDate : undefined,
+      indicative: Boolean(indicative),
+      coverageSource,
+      ruleSources: studyResult.ruleSources,
+      rulesEffectiveDate: studyResult.rulesEffectiveDate,
+      ruleVersion: studyResult.ruleVersion,
+      derivation: studyResult.derivation,
       createdAt: new Date(),
     };
 
@@ -177,10 +239,13 @@ exports.exportFeasibilityPdf = async (req, res, next) => {
 // POST /api/feasibility/explain — generate AI planning analysis for a feasibility study
 exports.explainFeasibility = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
     validatePlot(plot);
 
-    const { zone, rules, outsideCoverage } = await lookupZoneAndRules(plot);
+    const { zone, rules, outsideCoverage, indicative, coverageSource } = await lookupZoneAndRules(plot, {
+      overrideRegion,
+      overrideZoneCode,
+    });
 
     if (outsideCoverage || !rules) {
       return res.status(400).json({
@@ -191,13 +256,22 @@ exports.explainFeasibility = async (req, res, next) => {
       });
     }
 
-    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex });
+    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM });
     const fullResult = {
       ...studyResult,
       plot,
       intendedUse,
       frontEdgeIndex: frontEdgeIndex ?? null,
       zoneName: zone ? zone.name : undefined,
+      zoneSource: zone ? zone.source : undefined,
+      zoneSourceUrl: zone ? zone.sourceUrl : undefined,
+      zoneEffectiveDate: zone ? zone.effectiveDate : undefined,
+      indicative: Boolean(indicative),
+      coverageSource,
+      ruleSources: studyResult.ruleSources,
+      rulesEffectiveDate: studyResult.rulesEffectiveDate,
+      ruleVersion: studyResult.ruleVersion,
+      derivation: studyResult.derivation,
     };
 
     const explanation = await explainFeasibilityStudy(fullResult);

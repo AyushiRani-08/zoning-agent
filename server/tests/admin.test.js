@@ -2,11 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const jwt = require('jsonwebtoken');
 
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-admin-secret';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-admin-secret-that-is-long-enough-123';
 
 const { authenticate, requireRole } = require('../src/middleware/auth');
 const adminController = require('../src/controllers/adminController');
-const User = require('../src/models/User');
 const Rule = require('../src/models/Rule');
 
 function mockRes() {
@@ -32,7 +31,7 @@ function mockRes() {
 test('requireRole("admin") rejects non-admin users with 403', () => {
   const req = { user: { id: 'u1', role: 'user' } };
   const res = mockRes();
-  let capturedErr = null;
+  let capturedErr;
   requireRole('admin')(req, res, (err) => { capturedErr = err; });
   assert.ok(capturedErr);
   assert.strictEqual(capturedErr.status, 403);
@@ -49,7 +48,10 @@ test('requireRole("admin") allows admin users', () => {
 
 test('authenticate attaches req.user from valid JWT', async () => {
   const token = jwt.sign({ sub: 'admin-123', role: 'admin' }, process.env.JWT_SECRET);
-  const req = { headers: { authorization: `Bearer ${token}` } };
+  const req = {
+    headers: { cookie: `zoning_session=${token}` },
+    get: () => undefined,
+  };
   const res = mockRes();
   let capturedErr = null;
   await authenticate(req, res, (err) => { capturedErr = err; });
@@ -82,21 +84,38 @@ test('createRule validates payload with Zod and returns 400 on invalid input', a
 });
 
 test('approveRule sets status to active on Rule model', async () => {
-  const origFindByIdAndUpdate = Rule.findByIdAndUpdate;
-  Rule.findByIdAndUpdate = async (id, update) => ({
-    _id: id,
+  const originalFindById = Rule.findById;
+  const originalUpdateMany = Rule.updateMany;
+  const rule = {
+    _id: 'rule-1',
     zoneCode: 'IND-1',
-    status: update.status,
-  });
+    ruleVersion: 'IND-1-2026-01-01',
+    effectiveDate: new Date('2026-01-01'),
+    sourceDocuments: [{ key: 'source', url: 'https://example.gov/rule.pdf', reference: 'Rule 1', effectiveDate: new Date('2026-01-01') }],
+    fieldSources: new Map([
+      ['permittedUses', 'source'],
+      ['far', 'source'],
+      ['minRoadWidthM', 'source'],
+      ['maxHeightM', 'source'],
+      ['groundCoveragePct', 'source'],
+      ['setbacks.front', 'source'],
+      ['setbacks.side', 'source'],
+      ['setbacks.rear', 'source'],
+    ]),
+    save: async function save() {},
+  };
+  Rule.findById = async () => rule;
+  Rule.updateMany = async () => ({ modifiedCount: 0 });
 
   try {
     const req = { params: { id: 'rule-1' } };
     const res = mockRes();
-    let capturedErr = null;
+    let capturedErr;
     await adminController.approveRule(req, res, (err) => { capturedErr = err; });
-    assert.strictEqual(capturedErr, null);
+    assert.strictEqual(capturedErr, undefined);
     assert.strictEqual(res.body.status, 'active');
   } finally {
-    Rule.findByIdAndUpdate = origFindByIdAndUpdate;
+    Rule.findById = originalFindById;
+    Rule.updateMany = originalUpdateMany;
   }
 });

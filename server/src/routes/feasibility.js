@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { z } = require('zod');
 const validate = require('../middleware/validate');
 const { authenticate } = require('../middleware/auth');
+const { getCookieValue } = require('../middleware/auth');
 const {
   runFeasibility,
   exportFeasibilityPdf,
@@ -28,10 +29,9 @@ const bodySchema = z.object({
 
 const router = Router();
 
-// authenticate is optional — if token is present, req.user is set
+// Authentication is optional for analysis, but a valid cookie enables report saving.
 const optionalAuth = (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
+  if (getCookieValue(req)) {
     return authenticate(req, res, (err) => {
       if (err) return next(); // token invalid → still allow unauthenticated run
       next();

@@ -1,0 +1,74 @@
+{
+  "ruleVersion": "TN-IND-GREEN-2026-10-26",
+  "zoneCode": "IND-1",
+  "zoneName": "Industrial Use Zone — Green industry parameters",
+  "region": "Tamil Nadu",
+  "industryCategory": "Green industries",
+  "applicability": "Warehousing of agricultural products without refrigeration",
+  "permittedUses": ["agricultural_warehouse_non_refrigerated"],
+  "conditionalUses": [],
+  "far": 2,
+  "farBasis": "Normally permissible FSI; premium FSI and other separate controls are not included.",
+  "minRoadWidthM": 7,
+  "maxHeightM": 19.5,
+  "groundCoveragePct": null,
+  "setbacks": {
+    "front": 6,
+    "side": 2,
+    "rear": 2
+  },
+  "conditions": [
+    {
+      "label": "Green industry: abutting road up to 9 m",
+      "minRoadWidthM": 0,
+      "maxRoadWidthM": 9,
+      "setbacks": { "front": 1.5 }
+    },
+    {
+      "label": "Green industry: abutting road 9 m to 18 m",
+      "minRoadWidthM": 9,
+      "maxRoadWidthM": 18,
+      "setbacks": { "front": 3 }
+    },
+    {
+      "label": "Green industry: abutting road 18 m to 30.5 m",
+      "minRoadWidthM": 18,
+      "maxRoadWidthM": 30.5,
+      "setbacks": { "front": 4.5 }
+    },
+    {
+      "label": "Green industry: abutting road above 30.5 m",
+      "minRoadWidthM": 30.5,
+      "setbacks": { "front": 6 }
+    }
+  ],
+  "source": "TNCDBR 2019, Rule 36 as amended by G.O. Ms. No. 154 (7 Oct 2025) and G.O. Ms. No. 194 (26 Oct 2026)",
+  "effectiveDate": "2026-10-26T00:00:00.000Z",
+  "sourceDocuments": [
+    {
+      "key": "go-154-2025",
+      "title": "Tamil Nadu Government Gazette Extraordinary No. 620",
+      "url": "https://www.stationeryprinting.tn.gov.in/extraordinary/2025/620_Ex_III_1a_2025.pdf",
+      "reference": "G.O. Ms. No. 154, 7 Oct 2025; Rule 36(1), Table A (7m for Corporation/Municipality/Town Panchayat; 6m for Peri-Urban/Village Panchayat), Tables C and D; Annexure VI, item 181",
+      "effectiveDate": "2025-10-07T00:00:00.000Z"
+    },
+    {
+      "key": "go-194-2026",
+      "title": "Tamil Nadu Government Gazette Extraordinary No. 460",
+      "url": "https://www.stationeryprinting.tn.gov.in/extraordinary/2026/460_Ex_III_1a_2026.pdf",
+      "reference": "G.O. Ms. No. 194, 26 Oct 2026; amendment (6)(i)-(ii) to Rule 36 height entry and note",
+      "effectiveDate": "2026-10-26T00:00:00.000Z"
+    }
+  ],
+  "fieldSources": {
+    "permittedUses": "go-154-2025",
+    "far": "go-154-2025",
+    "minRoadWidthM": "go-154-2025",
+    "maxHeightM": "go-194-2026",
+    "groundCoveragePct": "go-154-2025",
+    "setbacks.front": "go-154-2025",
+    "setbacks.side": "go-154-2025",
+    "setbacks.rear": "go-154-2025"
+  },
+  "status": "draft"
+}

@@ -30,6 +30,31 @@ const zoneSchema = new mongoose.Schema({
     required: true,
     default: 'Tamil Nadu',
   },
+  status: {
+    type: String,
+    enum: ['draft', 'active', 'archived'],
+    default: 'draft',
+  },
+  source: {
+    type: String,
+    required: true,
+  },
+  sourceUrl: {
+    type: String,
+    required: true,
+  },
+  sourceReference: {
+    type: String,
+    required: true,
+  },
+  effectiveDate: {
+    type: Date,
+    required: true,
+  },
+  effectiveUntil: {
+    type: Date,
+    default: null,
+  },
   geometry: {
     type: polygonSchema,
     required: true,

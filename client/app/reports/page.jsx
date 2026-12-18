@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '../../lib/auth';
 import { reportsApi } from '../../lib/api';
@@ -8,7 +8,7 @@ import VerdictBadge from '../../components/VerdictBadge';
 import { FolderCheck, Download, Trash2, LogIn, ChevronLeft, ChevronRight, FileText, Calendar } from 'lucide-react';
 
 export default function ReportsDashboardPage() {
-  const { token, user, loading: authLoading } = useAuth();
+  const { isAuthenticated, user, loading: authLoading } = useAuth();
 
   const [reports, setReports] = useState([]);
   const [total, setTotal] = useState(0);
@@ -18,12 +18,12 @@ export default function ReportsDashboardPage() {
   const [error, setError] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
 
-  const fetchReports = async (targetPage = 1) => {
-    if (!token) return;
+  const fetchReports = useCallback(async (targetPage = 1) => {
+    if (!isAuthenticated) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await reportsApi.list(token, targetPage, 10);
+      const data = await reportsApi.list(targetPage, 10);
       setReports(data.reports);
       setTotal(data.total);
       setPage(data.page);
@@ -33,20 +33,20 @@ export default function ReportsDashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    if (token) {
+    if (isAuthenticated) {
       fetchReports(page);
     } else {
       setLoading(false);
     }
-  }, [token, page]);
+  }, [isAuthenticated, page, fetchReports]);
 
   const handleDownload = async (reportId) => {
     setDownloadingId(reportId);
     try {
-      await reportsApi.downloadPdf(reportId, token);
+      await reportsApi.downloadPdf(reportId);
     } catch (err) {
       alert(err.message || 'Download failed');
     } finally {
@@ -57,7 +57,7 @@ export default function ReportsDashboardPage() {
   const handleDelete = async (reportId) => {
     if (!confirm('Are you sure you want to delete this feasibility report?')) return;
     try {
-      await reportsApi.deleteById(reportId, token);
+      await reportsApi.deleteById(reportId);
       fetchReports(page);
     } catch (err) {
       alert(err.message || 'Delete failed');
@@ -72,7 +72,7 @@ export default function ReportsDashboardPage() {
     );
   }
 
-  if (!token) {
+  if (!isAuthenticated) {
     return (
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-8 text-center flex flex-col items-center gap-4 transition-colors">

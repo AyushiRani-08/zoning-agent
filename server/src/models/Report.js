@@ -38,11 +38,22 @@ const reportSchema = new mongoose.Schema({
   reasons: [String],
   zoneCode: String,
   zoneName: String,
+  zoneSource: String,
+  zoneSourceUrl: String,
+  zoneEffectiveDate: Date,
   plotAreaSqM: Number,
   buildableFootprintSqM: Number,
   maxFootprintSqM: Number,
   maxFloorAreaSqM: Number,
   estimatedFloors: Number,
+  appliedFar: Number,
+  farBasis: String,
+  groundCoveragePct: Number,
+  maxHeightM: Number,
+  minRoadWidthM: Number,
+  roadWidthM: Number,
+  appliedCondition: String,
+  conditionMissing: Boolean,
   method: String,
   edgeBreakdown: mongoose.Schema.Types.Mixed,
   buildableFootprint: mongoose.Schema.Types.Mixed, // GeoJSON polygon for map rendering
@@ -50,6 +61,13 @@ const reportSchema = new mongoose.Schema({
 
   // Provenance
   rulesSource: String,
+  rulesSourceUrl: String,
+  rulesEffectiveDate: Date,
+  ruleVersion: String,
+  ruleSources: [mongoose.Schema.Types.Mixed],
+  derivation: [mongoose.Schema.Types.Mixed],
+  indicative: { type: Boolean, default: false },
+  coverageSource: String,
 }, { timestamps: true });
 
 module.exports = mongoose.model('Report', reportSchema);

@@ -7,7 +7,7 @@ import { feasibilityApi, reportsApi } from '../lib/api';
 import { useAuth } from '../lib/auth';
 
 export default function ResultCard({ result, requestPayload }) {
-  const { token } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState(null);
 
@@ -51,12 +51,12 @@ export default function ResultCard({ result, requestPayload }) {
     setDownloading(true);
     setDownloadError(null);
     try {
-      if (result.reportId && token) {
+      if (result.reportId && isAuthenticated) {
         // Download saved report from DB
-        await reportsApi.downloadPdf(result.reportId, token);
+        await reportsApi.downloadPdf(result.reportId);
       } else {
         // Direct on-the-fly download (include explanation if present)
-        await feasibilityApi.downloadPdf({ ...requestPayload, explanation }, token);
+        await feasibilityApi.downloadPdf({ ...requestPayload, explanation });
       }
     } catch (err) {
       setDownloadError(err.message || 'Failed to download PDF report');
@@ -69,7 +69,7 @@ export default function ResultCard({ result, requestPayload }) {
     setExplaining(true);
     setExplainError(null);
     try {
-      const res = await feasibilityApi.explain(requestPayload, token);
+      const res = await feasibilityApi.explain(requestPayload);
       setExplanation(res.explanation);
     } catch (err) {
       setExplainError(err.message || 'Failed to generate AI planning explanation');
@@ -97,7 +97,7 @@ export default function ResultCard({ result, requestPayload }) {
             <VerdictBadge verdict={result.verdict} className="text-sm px-3.5 py-1.5" />
             {result.indicative && (
               <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
-                Indicative — Unmapped Parcel
+                Indicative — User-Selected Rule
               </span>
             )}
           </div>
@@ -143,7 +143,7 @@ export default function ResultCard({ result, requestPayload }) {
                 Plot Located Outside Mapped Coverage Area
               </h3>
               <p className="text-xs text-amber-800 dark:text-amber-300/90 leading-relaxed">
-                This parcel is outside the currently mapped GIS zone polygons and industrial estate corridors. Without a mapped zone, the system cannot automatically determine which municipal bylaws apply.
+                No authoritative, sourced zoning polygon and active rule matched this parcel, so the app cannot determine which rules apply automatically.
               </p>
             </div>
           </div>
@@ -153,7 +153,7 @@ export default function ResultCard({ result, requestPayload }) {
               How to Evaluate This Parcel
             </span>
             <p className="text-[11px] text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
-              In <strong>Step 3 (State / Zone Fallback)</strong>, select your <strong>State</strong> and <strong>Zone</strong> to run an <em>Indicative</em> assessment—or pick a mapped industrial corridor / Preset Plot.
+              Verify the parcel&apos;s zoning with the competent planning authority. Only then select an available sourced rule in <strong>Step 3</strong> for an <em>Indicative</em> assessment; a manual selection is not an authoritative zone determination.
             </p>
           </div>
         </div>
@@ -173,16 +173,16 @@ export default function ResultCard({ result, requestPayload }) {
           <div className="bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-800/50 rounded-lg p-3">
             <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">Buildable Footprint</span>
             <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200 mt-0.5">{buildableFootprint} m²</div>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">{coveragePct}% ground coverage</span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">{coveragePct}% of plot; limited by setbacks</span>
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-lg p-3">
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Max Floor Area (FAR)</span>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Floor Area at Normally Permissible FSI</span>
             <div className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-0.5">
               {result.maxFloorAreaSqM ? `${Math.round(result.maxFloorAreaSqM).toLocaleString()} m²` : 'N/A'}
             </div>
             <span className="text-[10px] text-slate-400 dark:text-slate-500">
-              FSI {result.appliedFar || '1.50'} Multiplier{result.appliedCondition ? ` · ${result.appliedCondition}` : ''}
+              FSI {result.appliedFar ?? 'N/A'} ({result.farBasis || 'sourced rule'}; not necessarily the final approval limit){result.appliedCondition ? ` · ${result.appliedCondition}` : ''}
             </span>
           </div>
 
@@ -191,7 +191,9 @@ export default function ResultCard({ result, requestPayload }) {
             <div className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-0.5">
               {result.estimatedFloors ? `${result.estimatedFloors} Floors` : 'N/A'}
             </div>
-            <span className="text-[10px] text-slate-400 dark:text-slate-500">Within 18.3m height cap</span>
+            <span className="text-[10px] text-slate-400 dark:text-slate-500">
+              {result.maxHeightM ? `Rule height limit ${result.maxHeightM}m` : 'Height limit unavailable'}
+            </span>
           </div>
         </div>
       )}
@@ -361,20 +363,62 @@ export default function ResultCard({ result, requestPayload }) {
                 {result.rulesSource}
               </span>
               <span className="text-[10px] text-blue-600 dark:text-blue-400">
-                Zoning Code: {result.zoneCode || 'IND-1'} · {result.zoneName || 'Industrial Use Zone'}
+                Effective {result.rulesEffectiveDate ? new Date(result.rulesEffectiveDate).toLocaleDateString() : 'date unavailable'}
+                {' · '}Version {result.ruleVersion || 'not specified'}
+                {' · '}Zone: {result.zoneCode || 'N/A'} {result.zoneName ? `(${result.zoneName})` : ''}
               </span>
+              {result.ruleSources?.map((source) => source.url && (
+                <a
+                  key={`${source.title}-${source.reference}`}
+                  href={source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[10px] text-blue-700 dark:text-blue-300 underline underline-offset-2"
+                >
+                  {source.title} — {source.reference}
+                </a>
+              ))}
+              {result.zoneSource && (
+                <span className="text-[10px] text-blue-600 dark:text-blue-400">
+                  Zone map: {result.zoneSource}
+                  {result.zoneSourceUrl && (
+                    <> · <a href={result.zoneSourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">source</a></>
+                  )}
+                  {result.zoneEffectiveDate ? ` · effective ${new Date(result.zoneEffectiveDate).toLocaleDateString()}` : ''}
+                </span>
+              )}
             </div>
           </div>
         ) : (
           <div className="bg-slate-50 dark:bg-slate-800 text-[10px] text-slate-500 dark:text-slate-400 p-2.5 rounded-lg border border-slate-200/60 dark:border-slate-700 leading-relaxed">
-            <strong>No Active Rule Matched:</strong> Select a State &amp; Zone in Step 3 or map this area in the Admin Panel.
+            <strong>No sourced active rule matched.</strong> Do not rely on an assessment without a verified legal rule and zone classification.
           </div>
         )}
 
         <p className="text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed">
-          Subject to municipal site verification by the Local Planning Authority (LPA). Values are as encoded in the pilot rule set and may differ from amendments post 2019.
+          Confirm site-specific applicability and later amendments with the competent Local Planning Authority. This preliminary assessment is not an approval or legal opinion.
         </p>
       </div>
+
+      {Array.isArray(result.derivation) && result.derivation.length > 0 && (
+        <details className="border-t border-slate-100 dark:border-slate-800 pt-3">
+          <summary className="cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">Calculation derivation trace</summary>
+          <ul className="mt-2 space-y-2">
+            {result.derivation.map((step) => (
+              <li key={step.output} className="text-[10px] text-slate-600 dark:text-slate-300">
+                <span className="font-semibold">{step.output}: </span>
+                {Number.isFinite(step.value) ? `${step.value}${step.unit ? ` ${step.unit}` : ''}` : 'N/A'}
+                {step.formula ? ` — ${step.formula}` : ''}
+                {Array.isArray(step.source) && step.source.length > 0 && (
+                  <span className="block text-slate-500 dark:text-slate-400">
+                    Source: {step.source.map((source) => typeof source === 'string' ? source : `${source.title} (${source.reference})`).join('; ')}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

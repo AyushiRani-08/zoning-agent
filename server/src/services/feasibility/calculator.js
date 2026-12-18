@@ -28,6 +28,9 @@ function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM) {
     setbacks: { ...rules.setbacks },
   };
   let appliedCondition = null;
+  const conditionMissing = Array.isArray(rules.conditions)
+    && rules.conditions.some((condition) => condition.minRoadWidthM != null || condition.maxRoadWidthM != null)
+    && roadWidthM == null;
 
   if (Array.isArray(rules.conditions) && rules.conditions.length > 0) {
     // Pick the most specific matching condition (prefer highest minRoadWidthM / minPlotAreaSqM)
@@ -55,7 +58,7 @@ function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM) {
     }
   }
 
-  return { effectiveRules: effective, appliedCondition };
+  return { effectiveRules: effective, appliedCondition, conditionMissing };
 }
 
 function runStudy(plot, intendedUse, rules, options = {}) {
@@ -64,7 +67,8 @@ function runStudy(plot, intendedUse, rules, options = {}) {
   const plotAreaSqM = turf.area(plotFeature);
 
   const roadWidthM = typeof options.roadWidthM === 'number' ? options.roadWidthM : null;
-  const { effectiveRules, appliedCondition } = resolveEffectiveRules(rules, plotAreaSqM, roadWidthM);
+  const { effectiveRules, appliedCondition, conditionMissing } =
+    resolveEffectiveRules(rules, plotAreaSqM, roadWidthM);
 
   // 1. Use check
   let useStatus = 'prohibited';
@@ -96,15 +100,19 @@ function runStudy(plot, intendedUse, rules, options = {}) {
 
   // 3. Limits
   const maxFloorAreaSqM = effectiveRules.far * plotAreaSqM;
-  const coverageCapSqM = effectiveRules.groundCoveragePct
+  const coverageCapSqM = Number.isFinite(effectiveRules.groundCoveragePct)
     ? (effectiveRules.groundCoveragePct / 100) * plotAreaSqM
-    : footprintAreaSqM;
-  const maxFootprintSqM = Math.min(footprintAreaSqM, coverageCapSqM);
+    : null;
+  const maxFootprintSqM = coverageCapSqM === null
+    ? footprintAreaSqM
+    : Math.min(footprintAreaSqM, coverageCapSqM);
   const estFloors = maxFootprintSqM > 0 ? maxFloorAreaSqM / maxFootprintSqM : 0;
 
   // 4. Verdict
   const reasons = [];
-  const roadTooNarrow = roadWidthM !== null && effectiveRules.minRoadWidthM && roadWidthM < effectiveRules.minRoadWidthM;
+  const roadTooNarrow = roadWidthM !== null
+    && effectiveRules.minRoadWidthM
+    && roadWidthM < effectiveRules.minRoadWidthM;
 
   let verdict;
   if (useStatus === 'prohibited') {
@@ -116,6 +124,9 @@ function runStudy(plot, intendedUse, rules, options = {}) {
   } else if (roadTooNarrow) {
     verdict = 'conditionally_feasible';
     reasons.push(`Abutting road width (${roadWidthM}m) is below the statutory minimum (${effectiveRules.minRoadWidthM}m)`);
+  } else if (conditionMissing) {
+    verdict = 'conditionally_feasible';
+    reasons.push('Road width was not provided; the most restrictive front setback is applied and road-width compliance cannot be verified');
   } else if (useStatus === 'conditional') {
     verdict = 'conditionally_feasible';
     reasons.push(`${intendedUse} is only conditionally permitted in zone ${effectiveRules.zoneCode}`);
@@ -129,6 +140,81 @@ function runStudy(plot, intendedUse, rules, options = {}) {
   }
 
   const round = (n) => Math.round(n * 100) / 100;
+  const rulesSource = getRuleSource(effectiveRules, 'far');
+  const derivation = [
+    {
+      output: 'plotAreaSqM',
+      value: round(plotAreaSqM),
+      unit: 'm²',
+      formula: 'Turf.area(input GeoJSON Polygon)',
+      source: 'User-provided plot geometry',
+    },
+    {
+      output: 'appliedFar',
+      value: effectiveRules.far,
+      formula: 'Normally permissible FSI from the active rule record',
+      source: getRuleSource(effectiveRules, 'far'),
+    },
+    {
+      output: 'roadWidthM',
+      value: roadWidthM,
+      unit: 'm',
+      formula: 'User-provided abutting road width',
+      source: 'User-provided input',
+    },
+    {
+      output: 'minRoadWidthM',
+      value: effectiveRules.minRoadWidthM,
+      unit: 'm',
+      formula: 'Minimum road width from the active rule record',
+      source: getRuleSource(effectiveRules, 'minRoadWidthM'),
+    },
+    {
+      output: 'maxHeightM',
+      value: effectiveRules.maxHeightM,
+      unit: 'm',
+      formula: 'Height limit from the active rule record',
+      source: getRuleSource(effectiveRules, 'maxHeightM'),
+    },
+    {
+      output: 'buildableFootprintSqM',
+      value: round(footprintAreaSqM),
+      unit: 'm²',
+      formula: method,
+      source: [
+        getRuleSource(effectiveRules, 'setbacks.front'),
+        getRuleSource(effectiveRules, 'setbacks.side'),
+        getRuleSource(effectiveRules, 'setbacks.rear'),
+      ],
+    },
+    {
+      output: 'maxFootprintSqM',
+      value: round(maxFootprintSqM),
+      unit: 'm²',
+      formula: coverageCapSqM === null
+        ? 'Setback footprint; Rule record has no statutory plot-coverage cap'
+        : 'min(setback footprint, plot area × statutory ground coverage %)',
+      source: coverageCapSqM === null
+        ? getRuleSource(effectiveRules, 'groundCoveragePct')
+        : [getRuleSource(effectiveRules, 'groundCoveragePct')],
+    },
+    {
+      output: 'maxFloorAreaSqM',
+      value: round(maxFloorAreaSqM),
+      unit: 'm²',
+      formula: 'plot area × normally permissible FSI',
+      inputs: ['plotAreaSqM', 'appliedFar'],
+      source: rulesSource,
+    },
+    {
+      output: 'estimatedFloors',
+      value: round(estFloors),
+      formula: 'maxFloorAreaSqM ÷ maxFootprintSqM',
+      inputs: ['maxFloorAreaSqM', 'maxFootprintSqM'],
+      source: 'Derived estimate; actual storey count depends on design and other applicable controls',
+    },
+  ];
+
   return {
     verdict,
     reasons,
@@ -139,11 +225,37 @@ function runStudy(plot, intendedUse, rules, options = {}) {
     maxFloorAreaSqM: round(maxFloorAreaSqM),
     estimatedFloors: round(estFloors),
     appliedFar: effectiveRules.far,
+    farBasis: effectiveRules.farBasis,
+    maxHeightM: effectiveRules.maxHeightM,
+    minRoadWidthM: effectiveRules.minRoadWidthM,
+    roadWidthM,
+    groundCoveragePct: effectiveRules.groundCoveragePct,
     appliedCondition: appliedCondition || undefined,
+    conditionMissing,
     method,
     edgeBreakdown: edgeBreakdown || undefined,
     buildableFootprint: footprintPolygon ? footprintPolygon.geometry : null,
     rulesSource: effectiveRules.source,
+    rulesSourceUrl: rulesSource?.url,
+    rulesEffectiveDate: effectiveRules.effectiveDate,
+    ruleVersion: effectiveRules.ruleVersion,
+    ruleSources: effectiveRules.sourceDocuments,
+    derivation,
+  };
+}
+
+function getRuleSource(rules, field) {
+  const fieldSources = rules.fieldSources instanceof Map
+    ? Object.fromEntries(rules.fieldSources)
+    : rules.fieldSources || {};
+  const key = fieldSources[field];
+  const source = (rules.sourceDocuments || []).find((document) => document.key === key);
+  if (!source) return null;
+  return {
+    title: source.title,
+    url: source.url,
+    reference: source.reference,
+    effectiveDate: source.effectiveDate,
   };
 }
 
