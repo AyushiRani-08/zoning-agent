@@ -4,6 +4,7 @@ const { checkEnvironmentalConstraints } = require('../services/zoning/environmen
 const { geocodeAddress, lookupSurveyNumber } = require('../services/zoning/parcelLookup');
 const { generateFeasibilityPdf } = require('../services/pdf/reportPdf');
 const { explainFeasibilityStudy } = require('../services/agent/explainer');
+const { answerBylawQuestion } = require('../services/agent/bylawQa');
 const { enqueueJob } = require('../services/jobs/jobQueue');
 const { PassThrough } = require('stream');
 const Report = require('../models/Report');
@@ -58,9 +59,19 @@ exports.surveyLookup = (req, res, next) => {
   }
 };
 
+exports.askBylawQa = async (req, res, next) => {
+  try {
+    const { question, region } = req.body;
+    const result = await answerBylawQuestion({ question, region });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+};
+
 exports.runFeasibility = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, clearHeightM, overrideRegion, overrideZoneCode } = req.body;
 
     validatePlot(plot);
 
@@ -88,7 +99,7 @@ exports.runFeasibility = async (req, res, next) => {
     }
 
     const [studyResult, envResult] = await Promise.all([
-      Promise.resolve(runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM })),
+      Promise.resolve(runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM, clearHeightM })),
       checkEnvironmentalConstraints(plot),
     ]);
 
@@ -189,7 +200,7 @@ exports.runFeasibility = async (req, res, next) => {
 // POST /api/feasibility/pdf — run feasibility study and stream PDF immediately
 exports.exportFeasibilityPdf = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, clearHeightM, overrideRegion, overrideZoneCode } = req.body;
     validatePlot(plot);
 
     const { zone, rules, outsideCoverage, indicative, coverageSource } = await lookupZoneAndRules(plot, {
@@ -206,7 +217,7 @@ exports.exportFeasibilityPdf = async (req, res, next) => {
       });
     }
 
-    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM });
+    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM, clearHeightM });
     const reportData = {
       ...studyResult,
       plot,
@@ -259,7 +270,7 @@ exports.exportFeasibilityPdf = async (req, res, next) => {
 // POST /api/feasibility/explain — generate AI planning analysis for a feasibility study
 exports.explainFeasibility = async (req, res, next) => {
   try {
-    const { plot, intendedUse, frontEdgeIndex, roadWidthM, overrideRegion, overrideZoneCode } = req.body;
+    const { plot, intendedUse, frontEdgeIndex, roadWidthM, clearHeightM, overrideRegion, overrideZoneCode } = req.body;
     validatePlot(plot);
 
     const { zone, rules, outsideCoverage, indicative, coverageSource } = await lookupZoneAndRules(plot, {
@@ -276,7 +287,7 @@ exports.explainFeasibility = async (req, res, next) => {
       });
     }
 
-    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM });
+    const studyResult = runStudy(plot, intendedUse, rules, { frontEdgeIndex, roadWidthM, clearHeightM });
     const fullResult = {
       ...studyResult,
       plot,

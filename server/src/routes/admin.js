@@ -15,6 +15,8 @@ const {
   listAllReports,
   listUsers,
   updateUserRole,
+  listRegulatoryChanges,
+  runRegulatoryCheck,
 } = require('../controllers/adminController');
 
 const router = Router();
@@ -45,5 +47,9 @@ router.get('/reports', listAllReports);
 // Users & roles
 router.get('/users', listUsers);
 router.patch('/users/:id/role', updateUserRole);
+
+// Regulatory change monitor
+router.get('/regulatory-changes', listRegulatoryChanges);
+router.post('/regulatory-changes/check', runRegulatoryCheck);
 
 module.exports = router;

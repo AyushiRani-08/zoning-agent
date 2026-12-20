@@ -3,6 +3,7 @@
 
 const turf = require('@turf/turf');
 const { computePerEdgeFootprint } = require('../geometry/setback');
+const { evaluateWarehouseOps } = require('./warehouseModule');
 
 const MIN_USEFUL_FOOTPRINT_SQM = 200; // tune with your mentor
 
@@ -218,6 +219,23 @@ function runStudy(plot, intendedUse, rules, options = {}) {
     },
   ];
 
+  const warehouseAssessment = evaluateWarehouseOps({
+    intendedUse,
+    rules: effectiveRules,
+    maxFloorAreaSqM: round(maxFloorAreaSqM),
+    roadWidthM,
+    requestedClearHeightM: typeof options.clearHeightM === 'number' ? options.clearHeightM : null,
+  });
+
+  if (warehouseAssessment && !warehouseAssessment.clearHeightCompliant && verdict === 'feasible') {
+    verdict = 'conditionally_feasible';
+  }
+  if (warehouseAssessment) {
+    for (const adv of warehouseAssessment.advisories) {
+      reasons.push(adv);
+    }
+  }
+
   return {
     verdict,
     reasons,
@@ -238,6 +256,7 @@ function runStudy(plot, intendedUse, rules, options = {}) {
     method,
     edgeBreakdown: edgeBreakdown || undefined,
     buildableFootprint: footprintPolygon ? footprintPolygon.geometry : null,
+    warehouseAssessment: warehouseAssessment || undefined,
     rulesSource: effectiveRules.source,
     rulesSourceUrl: rulesSource?.url,
     rulesEffectiveDate: effectiveRules.effectiveDate,

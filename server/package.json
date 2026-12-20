@@ -11,6 +11,7 @@
     "dev": "node --watch src/server.js",
     "build": "echo 'Build successful'",
     "test": "node --test",
+    "eval": "node scripts/run-eval.js",
     "lint": "eslint src scripts tests --max-warnings=0",
     "seed": "node scripts/seed-zones.js"
   },

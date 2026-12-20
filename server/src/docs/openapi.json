@@ -57,6 +57,12 @@
         "responses": { "200": { "description": "Structured explanation" } }
       }
     },
+    "/api/feasibility/qa": {
+      "post": {
+        "summary": "Cited Q&A over municipal bylaws (Atlas Vector Search with lexical fallback)",
+        "responses": { "200": { "description": "Grounded answer with clause citations" } }
+      }
+    },
     "/api/feasibility/regions": {
       "get": {
         "summary": "List supported states and baseline zoning rules",

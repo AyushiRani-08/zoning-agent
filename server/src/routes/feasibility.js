@@ -7,6 +7,7 @@ const {
   runFeasibility,
   exportFeasibilityPdf,
   explainFeasibility,
+  askBylawQa,
   listRegions,
   geocode,
   surveyLookup,
@@ -23,8 +24,14 @@ const bodySchema = z.object({
   }),
   frontEdgeIndex: z.number().int().nonnegative().optional(),
   roadWidthM: z.number().positive().max(100).optional(),
+  clearHeightM: z.number().positive().max(50).optional(),
   overrideRegion: z.string().min(1).max(80).optional(),
   overrideZoneCode: z.string().min(1).max(40).optional(),
+});
+
+const qaSchema = z.object({
+  question: z.string().min(3).max(500),
+  region: z.string().min(1).max(80).optional(),
 });
 
 const router = Router();
@@ -46,5 +53,6 @@ router.get('/survey', surveyLookup);
 router.post('/', optionalAuth, validate(bodySchema), runFeasibility);
 router.post('/pdf', optionalAuth, validate(bodySchema), exportFeasibilityPdf);
 router.post('/explain', optionalAuth, validate(bodySchema), explainFeasibility);
+router.post('/qa', optionalAuth, validate(qaSchema), askBylawQa);
 
 module.exports = router;

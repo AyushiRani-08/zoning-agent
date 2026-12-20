@@ -6,6 +6,8 @@ const Zone = require('../models/Zone');
 const { AppError } = require('../utils/errors');
 const { extractRuleFromBylawText } = require('../services/agent/ruleExtractor');
 const { enqueueJob } = require('../services/jobs/jobQueue');
+const RegulatoryAlert = require('../models/RegulatoryAlert');
+const { checkRegulatorySources } = require('../services/zoning/regulatoryMonitor');
 
 // ── Zod Schemas ──────────────────────────────────────────────────────────────
 
@@ -458,6 +460,26 @@ exports.updateUserRole = async (req, res, next) => {
       const details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
       return next(new AppError('INVALID_REQUEST', 'Invalid role payload', 400, details));
     }
+    next(err);
+  }
+};
+
+// ── Regulatory Change Monitor ────────────────────────────────────────────────
+
+exports.listRegulatoryChanges = async (req, res, next) => {
+  try {
+    const alerts = await RegulatoryAlert.find().sort({ checkedAt: -1 }).limit(50).lean();
+    res.json({ alerts });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.runRegulatoryCheck = async (req, res, next) => {
+  try {
+    const summary = await checkRegulatorySources();
+    res.json(summary);
+  } catch (err) {
     next(err);
   }
 };
