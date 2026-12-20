@@ -77,9 +77,11 @@ export default function LeafletMap({
 
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-      // OpenStreetMap tiles — 100% free, no API key, no watermarks
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      const tileUrl = process.env.NEXT_PUBLIC_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+      const tileAttribution = process.env.NEXT_PUBLIC_TILE_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+      L.tileLayer(tileUrl, {
+        attribution: tileAttribution,
         maxZoom: 19,
         crossOrigin: true,
       }).addTo(map);

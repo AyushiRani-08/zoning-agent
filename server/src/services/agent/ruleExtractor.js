@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { getGeminiClient, DEFAULT_MODEL } = require('./geminiClient');
+const { withTimeoutAndRetry } = require('../../utils/resilience');
 
 const extractedRuleSchema = z.object({
   zoneCode: z.string().min(1),
@@ -78,13 +79,17 @@ Output MUST be a strict, valid JSON object conforming exactly to this schema:
 }`;
 
   try {
-    const res = await ai.models.generateContent({
-      model: DEFAULT_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
+    const res = await withTimeoutAndRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_MODEL,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+          },
+        }),
+      { timeoutMs: 8000, retries: 1, label: 'gemini_rule_extractor' }
+    );
 
     const parsed = JSON.parse(res.text);
     const validated = extractedRuleSchema.parse(parsed);

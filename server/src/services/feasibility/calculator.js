@@ -22,7 +22,7 @@ function validatePlot(plot) {
   }
 }
 
-function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM) {
+function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM, intendedUse = null) {
   let effective = {
     ...rules,
     setbacks: { ...rules.setbacks },
@@ -33,8 +33,11 @@ function resolveEffectiveRules(rules, plotAreaSqM, roadWidthM) {
     && roadWidthM == null;
 
   if (Array.isArray(rules.conditions) && rules.conditions.length > 0) {
-    // Pick the most specific matching condition (prefer highest minRoadWidthM / minPlotAreaSqM)
+    // Pick the most specific matching condition (road width, plot size, intended use)
     const matches = rules.conditions.filter((cond) => {
+      if (Array.isArray(cond.intendedUses) && cond.intendedUses.length > 0) {
+        if (!intendedUse || !cond.intendedUses.includes(intendedUse)) return false;
+      }
       if (cond.minRoadWidthM != null && (roadWidthM == null || roadWidthM < cond.minRoadWidthM)) return false;
       if (cond.maxRoadWidthM != null && (roadWidthM == null || roadWidthM > cond.maxRoadWidthM)) return false;
       if (cond.minPlotAreaSqM != null && plotAreaSqM < cond.minPlotAreaSqM) return false;
@@ -68,7 +71,7 @@ function runStudy(plot, intendedUse, rules, options = {}) {
 
   const roadWidthM = typeof options.roadWidthM === 'number' ? options.roadWidthM : null;
   const { effectiveRules, appliedCondition, conditionMissing } =
-    resolveEffectiveRules(rules, plotAreaSqM, roadWidthM);
+    resolveEffectiveRules(rules, plotAreaSqM, roadWidthM, intendedUse);
 
   // 1. Use check
   let useStatus = 'prohibited';

@@ -71,6 +71,7 @@ const ruleSchema = new mongoose.Schema({
   },
   conditions: [{
     label: String,
+    intendedUses: [String],
     minRoadWidthM: Number,
     maxRoadWidthM: Number,
     minPlotAreaSqM: Number,

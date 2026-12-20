@@ -1,0 +1,120 @@
+{
+  "meta": {
+    "slug": "tamil-nadu",
+    "state": "Tamil Nadu",
+    "authority": "DTCP / CMDA / SIPCOT",
+    "version": "2019-rule36-v1",
+    "status": "verified",
+    "documents": [
+      {
+        "title": "Tamil Nadu Combined Development and Building Rules, 2019 (G.O.(Ms) No.18)",
+        "url": "https://www.tn.gov.in/tncdbr-2019",
+        "reference": "TNCDBR 2019, Rule 36 & Annexure XVIII (Page 47, 185-186)",
+        "effectiveDate": "2019-02-04"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleVersion": "IND-1-2019-02-04",
+      "zoneCode": "IND-1",
+      "zoneName": "Industrial Use Zone",
+      "region": "Tamil Nadu",
+      "applicability": "Green and Orange category industries on roads >= 7m",
+      "industryCategory": "Green & Orange industries",
+      "permittedUses": ["warehouse", "light_industry", "light-industry"],
+      "conditionalUses": ["cold_storage", "cold-storage"],
+      "far": 1.5,
+      "farBasis": "TNCDBR 2019 Rule 36 Table Row C (Max FSI 1.50)",
+      "minRoadWidthM": 7.0,
+      "maxHeightM": 18.3,
+      "groundCoveragePct": null,
+      "setbacks": { "front": 6.0, "side": 3.0, "rear": 2.0 },
+      "conditions": [
+        {
+          "label": "Road >= 7m (Green/Orange Industries)",
+          "minRoadWidthM": 7.0,
+          "far": 1.5,
+          "setbacks": { "front": 6.0, "side": 3.0, "rear": 2.0 }
+        }
+      ],
+      "source": "TNCDBR 2019, Rule 36 (Planning Parameters of Industries), Page 47",
+      "sourceDocuments": [
+        {
+          "key": "primary",
+          "title": "TNCDBR 2019 Rule 36",
+          "url": "https://www.tn.gov.in/tncdbr-2019",
+          "reference": "Rule 36 Table & Annexure XVIII, Page 47",
+          "effectiveDate": "2019-02-04"
+        }
+      ],
+      "fieldSources": {
+        "permittedUses": "primary",
+        "far": "primary",
+        "minRoadWidthM": "primary",
+        "maxHeightM": "primary",
+        "setbacks.front": "primary",
+        "setbacks.side": "primary",
+        "setbacks.rear": "primary"
+      },
+      "effectiveDate": "2019-02-04"
+    }
+  ],
+  "zones": [
+    {
+      "code": "IND-1",
+      "name": "Coimbatore SIDCO Industrial Corridor",
+      "region": "Tamil Nadu",
+      "authority": "DTCP / SIDCO",
+      "jurisdictionLevel": "special_area",
+      "source": "Coimbatore Master Plan / SIDCO Industrial Estate Boundary",
+      "sourceUrl": "https://www.tn.gov.in/tncdbr-2019",
+      "sourceReference": "Coimbatore LPA Master Plan Industrial Zone Map",
+      "effectiveDate": "2019-02-04",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[76.90, 10.95], [77.05, 10.95], [77.05, 11.08], [76.90, 11.08], [76.90, 10.95]]]
+      }
+    },
+    {
+      "code": "IND-1",
+      "name": "Sriperumbudur SIPCOT Industrial Park",
+      "region": "Tamil Nadu",
+      "authority": "CMDA / SIPCOT",
+      "jurisdictionLevel": "special_area",
+      "source": "CMDA Second Master Plan / SIPCOT Sriperumbudur",
+      "sourceUrl": "https://www.tn.gov.in/tncdbr-2019",
+      "sourceReference": "CMDA Industrial Park Map Sheet 4",
+      "effectiveDate": "2019-02-04",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[79.90, 12.92], [80.02, 12.92], [80.02, 13.02], [79.90, 13.02], [79.90, 12.92]]]
+      }
+    }
+  ],
+  "testPack": [
+    {
+      "name": "Coimbatore 40x50m warehouse on 9m road is feasible",
+      "zoneCode": "IND-1",
+      "intendedUse": "warehouse",
+      "roadWidthM": 9,
+      "frontEdgeIndex": 0,
+      "expectedVerdict": "feasible",
+      "plot": {
+        "type": "Polygon",
+        "coordinates": [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]]
+      }
+    },
+    {
+      "name": "Residential housing in IND-1 is not feasible",
+      "zoneCode": "IND-1",
+      "intendedUse": "residential",
+      "roadWidthM": 9,
+      "expectedVerdict": "not_feasible",
+      "plot": {
+        "type": "Polygon",
+        "coordinates": [[[76.96, 11.0], [76.9604, 11.0], [76.9604, 11.0005], [76.96, 11.0005], [76.96, 11.0]]]
+      }
+    }
+  ]
+}

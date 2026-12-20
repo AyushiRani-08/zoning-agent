@@ -1,5 +1,6 @@
 const { getGeminiClient, DEFAULT_MODEL } = require('./geminiClient');
 const { checkExplanationNumbers } = require('./numberGuard');
+const { withTimeoutAndRetry } = require('../../utils/resilience');
 
 /**
  * Fallback deterministic generator when LLM is unavailable.
@@ -93,13 +94,17 @@ Rules:
 }`;
 
   try {
-    const res = await ai.models.generateContent({
-      model: DEFAULT_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
+    const res = await withTimeoutAndRetry(
+      () =>
+        ai.models.generateContent({
+          model: DEFAULT_MODEL,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+          },
+        }),
+      { timeoutMs: 8000, retries: 1, label: 'gemini_explainer' }
+    );
 
     const parsed = JSON.parse(res.text);
     const explanation = {

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const turf = require('@turf/turf');
 const EnvironmentalFeature = require('../../models/EnvironmentalFeature');
+const { withTimeoutAndRetry } = require('../../utils/resilience');
 
 // Known pilot waterbodies (offline/fallback safety net when DB/Overpass are unavailable)
 const KNOWN_WATERBODIES = [
@@ -43,18 +44,19 @@ async function queryOsmEnvironmentalFeatures(bbox) {
   );out tags center 10;`;
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) return [];
-    const data = await res.json();
+    const data = await withTimeoutAndRetry(
+      async (signal) => {
+        const res = await fetch(process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: `data=${encodeURIComponent(query)}`,
+          signal,
+        });
+        if (!res.ok) throw new Error(`Overpass status ${res.status}`);
+        return res.json();
+      },
+      { timeoutMs: 3500, retries: 1, label: 'overpass_env' }
+    );
     const elements = Array.isArray(data?.elements) ? data.elements : [];
 
     return elements.map((el) => {

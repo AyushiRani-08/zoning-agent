@@ -1,0 +1,95 @@
+{
+  "meta": {
+    "slug": "maharashtra",
+    "state": "Maharashtra",
+    "authority": "UDD Maharashtra / MIDC",
+    "version": "udcpr-2020-draft-v1",
+    "status": "draft",
+    "documents": [
+      {
+        "title": "Unified Development Control and Promotion Regulations (UDCPR) 2020",
+        "url": "https://dtp.maharashtra.gov.in/udcpr-2020",
+        "reference": "UDCPR 2020, Regulation 6.4 (Industrial & Logistics Zones)",
+        "effectiveDate": "2020-12-02"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "ruleVersion": "MH-IND-1-2020-12-02",
+      "zoneCode": "MH-IND-1",
+      "zoneName": "Industrial & Logistics Zone (UDCPR 2020)",
+      "region": "Maharashtra",
+      "applicability": "Industrial and logistics plots outside congested areas",
+      "industryCategory": "General & Logistics",
+      "permittedUses": ["warehouse", "light_industry", "logistics_park"],
+      "conditionalUses": ["cold_storage"],
+      "far": 1.0,
+      "farBasis": "UDCPR 2020 Reg 6.4 Base FSI 1.00 (up to 1.50/2.00 on wider roads)",
+      "minRoadWidthM": 12.0,
+      "maxHeightM": 18.0,
+      "groundCoveragePct": 50,
+      "setbacks": { "front": 6.0, "side": 4.5, "rear": 4.5 },
+      "conditions": [
+        {
+          "label": "Road >= 15m (Higher FSI)",
+          "intendedUses": ["warehouse", "logistics_park", "light_industry"],
+          "minRoadWidthM": 15.0,
+          "far": 1.5,
+          "setbacks": { "front": 7.5, "side": 4.5, "rear": 4.5 }
+        }
+      ],
+      "source": "UDCPR 2020 (Maharashtra), Regulation 6.4",
+      "sourceDocuments": [
+        {
+          "key": "primary",
+          "title": "UDCPR 2020 Regulation 6.4",
+          "url": "https://dtp.maharashtra.gov.in/udcpr-2020",
+          "reference": "Regulation 6.4 Table 6-C",
+          "effectiveDate": "2020-12-02"
+        }
+      ],
+      "fieldSources": {
+        "permittedUses": "primary",
+        "far": "primary",
+        "minRoadWidthM": "primary",
+        "maxHeightM": "primary",
+        "setbacks.front": "primary",
+        "setbacks.side": "primary",
+        "setbacks.rear": "primary"
+      },
+      "effectiveDate": "2020-12-02"
+    }
+  ],
+  "zones": [
+    {
+      "code": "MH-IND-1",
+      "name": "MIDC Chakan Logistics Belt",
+      "region": "Maharashtra",
+      "authority": "MIDC",
+      "jurisdictionLevel": "special_area",
+      "source": "MIDC Chakan Industrial Area Master Plan",
+      "sourceUrl": "https://dtp.maharashtra.gov.in/udcpr-2020",
+      "sourceReference": "MIDC Chakan Phase I-IV Layout",
+      "effectiveDate": "2020-12-02",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[[73.75, 18.68], [73.92, 18.68], [73.92, 18.82], [73.75, 18.82], [73.75, 18.68]]]
+      }
+    }
+  ],
+  "testPack": [
+    {
+      "name": "MIDC Chakan warehouse on 15m road gets FSI 1.5 and is feasible",
+      "zoneCode": "MH-IND-1",
+      "intendedUse": "warehouse",
+      "roadWidthM": 15,
+      "frontEdgeIndex": 0,
+      "expectedVerdict": "feasible",
+      "plot": {
+        "type": "Polygon",
+        "coordinates": [[[73.85, 18.75], [73.8505, 18.75], [73.8505, 18.7505], [73.85, 18.7505], [73.85, 18.75]]]
+      }
+    }
+  ]
+}

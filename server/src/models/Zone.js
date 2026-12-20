@@ -30,6 +30,16 @@ const zoneSchema = new mongoose.Schema({
     required: true,
     default: 'Tamil Nadu',
   },
+  authority: {
+    type: String,
+    default: 'DTCP',
+    trim: true,
+  },
+  jurisdictionLevel: {
+    type: String,
+    enum: ['state', 'authority', 'special_area', 'zone'],
+    default: 'zone',
+  },
   status: {
     type: String,
     enum: ['draft', 'active', 'archived'],

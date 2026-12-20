@@ -1,0 +1,106 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Zoning Feasibility Agent API",
+    "version": "1.0.0",
+    "description": "Municipal zoning, setback geometry, environmental hazard checks, AI bylaw extraction, and PDF feasibility reporting API."
+  },
+  "servers": [
+    { "url": "http://localhost:4000", "description": "Local Development Server" }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Liveness probe",
+        "responses": { "200": { "description": "Service process is alive" } }
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "summary": "Readiness probe (verifies MongoDB connectivity)",
+        "responses": {
+          "200": { "description": "Service and database are ready" },
+          "503": { "description": "Database not connected" }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Register a new user (sets HttpOnly JWT cookie)",
+        "responses": { "201": { "description": "User created" }, "409": { "description": "Email already in use" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Sign in (sets HttpOnly JWT cookie)",
+        "responses": { "200": { "description": "Authenticated" }, "401": { "description": "Invalid credentials" } }
+      }
+    },
+    "/api/feasibility": {
+      "post": {
+        "summary": "Run deterministic zoning & setback feasibility study",
+        "responses": { "200": { "description": "Feasibility verdict and derivation trace" } }
+      }
+    },
+    "/api/feasibility/pdf": {
+      "post": {
+        "summary": "Generate vector PDF report (supports ?async=true for background job)",
+        "responses": {
+          "200": { "description": "PDF stream" },
+          "202": { "description": "Background PDF job queued" }
+        }
+      }
+    },
+    "/api/feasibility/explain": {
+      "post": {
+        "summary": "Generate AI planning explanation with numeric guard",
+        "responses": { "200": { "description": "Structured explanation" } }
+      }
+    },
+    "/api/feasibility/regions": {
+      "get": {
+        "summary": "List supported states and baseline zoning rules",
+        "responses": { "200": { "description": "Regions list" } }
+      }
+    },
+    "/api/feasibility/geocode": {
+      "get": {
+        "summary": "Geocode Indian address, industrial park, or PIN code",
+        "responses": { "200": { "description": "Geocoded candidates" } }
+      }
+    },
+    "/api/feasibility/survey": {
+      "get": {
+        "summary": "Indicative cadastral survey number lookup",
+        "responses": { "200": { "description": "Parcel polygon" } }
+      }
+    },
+    "/api/reports": {
+      "get": {
+        "summary": "List saved reports for authenticated user",
+        "responses": { "200": { "description": "Paginated reports" } }
+      }
+    },
+    "/api/admin/stats": {
+      "get": {
+        "summary": "Platform metrics (admin only)",
+        "responses": { "200": { "description": "Stats summary" }, "403": { "description": "Forbidden" } }
+      }
+    },
+    "/api/admin/rules/extract": {
+      "post": {
+        "summary": "Extract draft rule from bylaw text (supports ?async=true)",
+        "responses": { "200": { "description": "Extracted draft rule" }, "202": { "description": "Background extraction job queued" } }
+      }
+    },
+    "/api/jobs/{id}": {
+      "get": {
+        "summary": "Inspect background job status and result",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Job status" }, "404": { "description": "Job not found" } }
+      }
+    }
+  }
+}

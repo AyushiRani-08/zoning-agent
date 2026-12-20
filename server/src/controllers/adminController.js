@@ -5,6 +5,7 @@ const Rule = require('../models/Rule');
 const Zone = require('../models/Zone');
 const { AppError } = require('../utils/errors');
 const { extractRuleFromBylawText } = require('../services/agent/ruleExtractor');
+const { enqueueJob } = require('../services/jobs/jobQueue');
 
 // ── Zod Schemas ──────────────────────────────────────────────────────────────
 
@@ -263,60 +264,67 @@ exports.extractRule = async (req, res, next) => {
   try {
     const { bylawText, saveAsDraft, sourceUrl, sourceReference, effectiveDate } =
       extractRuleSchema.parse(req.body);
-    const extracted = await extractRuleFromBylawText(bylawText);
 
-    let savedRule = null;
-    if (saveAsDraft) {
-      const ruleVersion = `${extracted.zoneCode}-${new Date(effectiveDate).toISOString().slice(0, 10)}`;
-      const existing = await Rule.findOne({ ruleVersion });
-      if (existing) {
-        return next(
-          new AppError(
+    const runExtraction = async () => {
+      const extracted = await extractRuleFromBylawText(bylawText);
+      let savedRule = null;
+      if (saveAsDraft) {
+        const ruleVersion = `${extracted.zoneCode}-${new Date(effectiveDate).toISOString().slice(0, 10)}`;
+        const existing = await Rule.findOne({ ruleVersion });
+        if (existing) {
+          throw new AppError(
             'DUPLICATE_RULE_VERSION',
             `Extracted rule version "${ruleVersion}" already exists.`,
             409
-          )
-        );
-      }
-      savedRule = await Rule.create({
-        ruleVersion,
-        zoneCode: extracted.zoneCode,
-        zoneName: extracted.zoneName,
-        region: 'Unverified',
-        applicability: 'Extracted draft; applicability must be verified',
-        industryCategory: 'Unverified',
-        far: extracted.far,
-        farBasis: 'Extracted value; verify against the cited source',
-        groundCoveragePct: extracted.groundCoveragePct,
-        maxHeightM: extracted.maxHeightM,
-        minRoadWidthM: extracted.minRoadWidthM,
-        setbacks: extracted.setbacks,
-        permittedUses: extracted.permittedUses,
-        conditionalUses: extracted.conditionalUses || [],
-        source: extracted.source,
-        sourceDocuments: [{
-          key: 'primary',
-          title: extracted.source,
-          url: sourceUrl,
-          reference: sourceReference,
+          );
+        }
+        savedRule = await Rule.create({
+          ruleVersion,
+          zoneCode: extracted.zoneCode,
+          zoneName: extracted.zoneName,
+          region: 'Unverified',
+          applicability: 'Extracted draft; applicability must be verified',
+          industryCategory: 'Unverified',
+          far: extracted.far,
+          farBasis: 'Extracted value; verify against the cited source',
+          groundCoveragePct: extracted.groundCoveragePct,
+          maxHeightM: extracted.maxHeightM,
+          minRoadWidthM: extracted.minRoadWidthM,
+          setbacks: extracted.setbacks,
+          permittedUses: extracted.permittedUses,
+          conditionalUses: extracted.conditionalUses || [],
+          source: extracted.source,
+          sourceDocuments: [{
+            key: 'primary',
+            title: extracted.source,
+            url: sourceUrl,
+            reference: sourceReference,
+            effectiveDate: new Date(effectiveDate),
+          }],
+          fieldSources: Object.fromEntries([
+            'permittedUses',
+            'far',
+            'minRoadWidthM',
+            'maxHeightM',
+            'groundCoveragePct',
+            'setbacks.front',
+            'setbacks.side',
+            'setbacks.rear',
+          ].map((field) => [field, 'primary'])),
           effectiveDate: new Date(effectiveDate),
-        }],
-        fieldSources: Object.fromEntries([
-          'permittedUses',
-          'far',
-          'minRoadWidthM',
-          'maxHeightM',
-          'groundCoveragePct',
-          'setbacks.front',
-          'setbacks.side',
-          'setbacks.rear',
-        ].map((field) => [field, 'primary'])),
-        effectiveDate: new Date(effectiveDate),
-        status: 'draft',
-      });
+          status: 'draft',
+        });
+      }
+      return { extracted, savedRule };
+    };
+
+    if (req.query.async === 'true') {
+      const job = enqueueJob('rule_extraction', runExtraction, req.user?.id || null);
+      return res.status(202).json({ job });
     }
 
-    res.json({ extracted, savedRule });
+    const result = await runExtraction();
+    res.json(result);
   } catch (err) {
     if (err instanceof z.ZodError) {
       const details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));

@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const turf = require('@turf/turf');
 const Zone = require('../../models/Zone');
 const Rule = require('../../models/Rule');
+const { resolveJurisdiction } = require('./jurisdictionResolver');
 
 /**
  * Resolves only active, sourced records. Missing map coverage is not guessed.
@@ -32,8 +33,10 @@ async function lookupZoneAndRules(plot, options = {}) {
         return turf.booleanContains(zoneFeature, plotFeature);
       });
 
-      if (containedZones.length > 1) {
-        console.error(`[Zoning] Parcel is fully contained by ${containedZones.length} active zones; refusing ambiguous classification.`);
+      const resolution = resolveJurisdiction(containedZones);
+
+      if (resolution.ambiguous) {
+        console.error(`[Zoning] Parcel is fully contained by ${resolution.candidates.length} active zones at the same jurisdiction level; refusing ambiguous classification.`);
         return {
           zone: null,
           rules: null,
@@ -43,7 +46,7 @@ async function lookupZoneAndRules(plot, options = {}) {
         };
       }
 
-      const zone = containedZones[0];
+      const zone = resolution.zone;
       if (zone) {
         const rule = await findActiveRule(zone.code, zone.region);
         if (rule && !hasCompleteRuleSources(rule)) {
@@ -61,6 +64,7 @@ async function lookupZoneAndRules(plot, options = {}) {
           rules: rule,
           outsideCoverage: !rule,
           indicative: false,
+          hierarchyChain: resolution.hierarchyChain,
           coverageSource: rule ? 'sourced_database_zone' : 'no_active_rule',
         };
       }

@@ -4,6 +4,8 @@ const { checkEnvironmentalConstraints } = require('../services/zoning/environmen
 const { geocodeAddress, lookupSurveyNumber } = require('../services/zoning/parcelLookup');
 const { generateFeasibilityPdf } = require('../services/pdf/reportPdf');
 const { explainFeasibilityStudy } = require('../services/agent/explainer');
+const { enqueueJob } = require('../services/jobs/jobQueue');
+const { PassThrough } = require('stream');
 const Report = require('../models/Report');
 const Rule = require('../models/Rule');
 const mongoose = require('mongoose');
@@ -222,6 +224,24 @@ exports.exportFeasibilityPdf = async (req, res, next) => {
       derivation: studyResult.derivation,
       createdAt: new Date(),
     };
+
+    if (req.query.async === 'true') {
+      const job = enqueueJob(
+        'pdf_export',
+        async () => {
+          const chunks = [];
+          const stream = new PassThrough();
+          stream.on('data', (c) => chunks.push(c));
+          await generateFeasibilityPdf(reportData, req.user, stream);
+          return {
+            filename: 'feasibility-report.pdf',
+            pdfBuffer: Buffer.concat(chunks),
+          };
+        },
+        req.user?.id || null
+      );
+      return res.status(202).json({ job });
+    }
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="feasibility-report.pdf"');

@@ -1,4 +1,6 @@
 const { rectPlot } = require('../feasibility/calculator');
+const { withTimeoutAndRetry } = require('../../utils/resilience');
+const { logger } = require('../../utils/logger');
 
 // Built-in Indian cities & industrial corridors for fast/offline geocoding
 const INDIA_HUBS = [
@@ -27,28 +29,47 @@ async function geocodeAddress(query) {
   );
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=5&q=${encodeURIComponent(q)}`;
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'ZoningFeasibilityAgent/1.0' },
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    const provider = (process.env.GEOCODER_PROVIDER || 'nominatim').toLowerCase();
+    const apiKey = process.env.GEOCODER_API_KEY || '';
 
-    if (res.ok) {
-      const items = await res.json();
-      if (Array.isArray(items) && items.length > 0) {
-        return items.map((item) => ({
+    const results = await withTimeoutAndRetry(
+      async (signal) => {
+        if (provider === 'mapbox' && apiKey) {
+          const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?country=IN&limit=5&access_token=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(url, { signal });
+          if (!res.ok) throw new Error(`Mapbox geocoder status ${res.status}`);
+          const data = await res.json();
+          return (data.features || []).map((f) => ({
+            label: f.place_name,
+            lat: f.center[1],
+            lng: f.center[0],
+            source: 'mapbox',
+          }));
+        }
+
+        const baseUrl = process.env.GEOCODER_URL || 'https://nominatim.openstreetmap.org/search';
+        const url = `${baseUrl}?format=json&countrycodes=in&limit=5&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'ZoningFeasibilityAgent/1.0' },
+          signal,
+        });
+        if (!res.ok) throw new Error(`Nominatim geocoder status ${res.status}`);
+        const items = await res.json();
+        return (Array.isArray(items) ? items : []).map((item) => ({
           label: item.display_name,
           lat: parseFloat(item.lat),
           lng: parseFloat(item.lon),
-          source: 'osm_nominatim',
+          source: provider === 'self_hosted' ? 'self_hosted_nominatim' : 'osm_nominatim',
         }));
-      }
+      },
+      { timeoutMs: 3500, retries: 1, label: 'geocoder' }
+    );
+
+    if (Array.isArray(results) && results.length > 0) {
+      return results;
     }
-  } catch {
-    // Network/timeout fallback to built-in Indian hubs
+  } catch (err) {
+    logger.warn('geocoder_fallback', { query: q, error: err.message });
   }
 
   return localMatches.map((m) => ({
